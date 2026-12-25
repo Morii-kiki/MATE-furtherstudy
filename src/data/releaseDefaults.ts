@@ -1,0 +1,1 @@
+export const DEFAULT_APP_VERSION = 'MATE-20261212-053'

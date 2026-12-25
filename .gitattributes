@@ -1,0 +1,15 @@
+*.mp4 binary
+*.jpg binary
+*.png binary
+*.webp binary
+*.ico binary
+# Byte-checked third-party notices, baseline data and original subtitle tracks.
+public/licenses/* -text
+public/lesson-videos/**/*.vtt -text whitespace=cr-at-eol,space-before-tab
+# These archived Markdown headers use the standard two-space hard line break.
+ADMIN_BACKEND_DESIGN_PLAN.md whitespace=-blank-at-eol
+CLOUD_AUTO_SYNC_DESIGN_PLAN.md whitespace=-blank-at-eol
+QUESTION_BANK_COLLECTION_SYSTEM.md whitespace=-blank-at-eol
+src/data/generated/vocab.ts -text
+src/data/generated/english.ts -text
+server/question-seed.json -text

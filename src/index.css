@@ -1,0 +1,71 @@
+@import "tailwindcss";
+@import "./styles/global-ui.css";
+
+@theme {
+  --font-sans: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --color-canvas: #f6f7f9;
+  --color-ink: #0f172a;
+  --color-brand-600: #2563eb;
+  --color-navy-950: #0b1322;
+  --color-blue-600: #356fc0;
+  --color-blue-700: #2b5da3;
+  --color-blue-50: #eff4fb;
+  --color-emerald-600: #267e68;
+  --color-rose-600: #bb4f62;
+  --color-amber-600: #a77525;
+}
+
+:root {
+  color-scheme: light;
+  --shadow-card: 0 1px 3px rgb(30 49 74 / 0.025);
+  --shadow-card-hover: 0 3px 12px rgb(30 49 74 / 0.055);
+  --shadow-dialog: 0 12px 40px rgb(30 49 74 / 0.14);
+  --focus-ring: 0 0 0 3px rgb(53 111 192 / 0.13);
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: #f6f7f9;
+  color: #1e293b;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+button, a, input, select, textarea {
+  outline: none;
+}
+
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

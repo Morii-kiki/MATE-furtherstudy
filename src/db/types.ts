@@ -1,0 +1,219 @@
+export type Subject = 'english' | 'math'
+/** Legacy paper subjects remain limited to the two available archives. */
+export type Course = Subject | 'chinese'
+export type TaskStatus = 'todo' | 'done' | 'skipped'
+export type TaskType = 'vocab' | 'grammar' | 'reading' | 'math' | 'exam' | 'review' | 'other'
+export type QuestionType = 'single' | 'blank' | 'judge'
+export type QuestionSource = 'historical' | 'simulation' | 'third-party' | 'generated'
+export type QuestionDifficulty = 'basic' | 'medium' | 'hard'
+export type PracticeType =
+  | 'english-reading-choice'
+  | 'english-reading-match'
+  | 'english-banked-cloze'
+  | 'english-cloze'
+  | 'english-short-answer'
+  | 'english-cn-en'
+  | 'english-en-cn'
+  | 'english-writing'
+  | 'math-choice'
+  | 'math-fill'
+  | 'math-calculation'
+  | 'math-comprehensive'
+export type WrongReviewRating = 'again' | 'hard' | 'good' | 'easy'
+
+export interface StudyTask {
+  id?: number
+  date: string
+  subject: Course
+  title: string
+  type: TaskType
+  duration: number
+  status: TaskStatus
+  completedAt?: number
+  createdAt: number
+  /** Optional Schema 7 metadata. Rules live in account-synced settings. */
+  recurrenceId?: string
+  occurrenceDate?: string
+}
+
+export interface Checkin {
+  date: string
+  note?: string
+  createdAt: number
+}
+
+export interface StudySession {
+  id?: number
+  date: string
+  subject: Course
+  minutes: number
+  category: 'practice' | 'exam' | 'review' | 'study'
+  createdAt: number
+}
+
+export interface WrongQuestion {
+  questionImageUrl?: string
+  answerImageUrl?: string
+  id?: number
+  subject: Course
+  sourceId?: string
+  questionType?: QuestionType
+  question: string
+  options?: string[]
+  answer: string
+  analysis?: string
+  tag?: string
+  passage?: string
+  sourceYear?: number
+  sourceQuestionNo?: string
+  lastWrongAnswer?: string
+  lastReviewAnswer?: string
+  lastReviewRating?: WrongReviewRating
+  wrongCount: number
+  correctCount: number
+  reviewCount: number
+  mastery?: number
+  consecutiveCorrect?: number
+  lapseCount?: number
+  nextReviewAt: number
+  lastReviewAt?: number
+  createdAt: number
+}
+
+export interface WrongReview {
+  id?: number
+  wrongQuestionId: number
+  subject: Course
+  rating: WrongReviewRating
+  response?: string
+  responseMatched?: boolean
+  evidence?: 'choice' | 'self'
+  masteryBefore: number
+  masteryAfter: number
+  intervalDays: number
+  reviewedAt: number
+  nextReviewAt: number
+}
+
+export interface ExamResult {
+  attemptId?: string
+  id?: number
+  subject: Subject
+  title: string
+  score: number
+  total: number
+  durationMinutes: number
+  date: string
+  createdAt: number
+  scoreSource?: 'self'
+}
+
+export interface ExamAsset {
+  id: string
+  attemptId: string
+  questionNo: number
+  role: 'answer-photo' | 'answer-drawing' | 'scratch' | 'question-image'
+  dataUrl: string
+  mime: string
+  updatedAt: number
+}
+
+export interface ScoreRecord {
+  id?: number
+  subject: Subject
+  score: number
+  date: string
+  note?: string
+  createdAt: number
+}
+
+export interface Achievement {
+  key: string
+  unlockedAt: number
+}
+
+export interface Setting {
+  key: string
+  value: string
+}
+
+export type AiSubject = 'auto' | Course
+export type AiChannel = 'official' | 'user'
+
+export interface AiConversation {
+  id: string
+  title: string
+  subject: AiSubject
+  channel: AiChannel
+  createdAt: number
+  updatedAt: number
+}
+
+export interface AiMessage {
+  id: string
+  conversationId: string
+  role: 'user' | 'assistant'
+  text: string
+  images?: string[]
+  status: 'complete' | 'pending' | 'error'
+  createdAt: number
+}
+
+// A lesson is learned only after independent work and delayed reviews; merely
+// reaching the last scene is not evidence of mastery.
+export type LessonStatus = 'in-progress' | 'awaiting-review' | 'needs-practice' | 'mastered'
+export type LessonReviewStage = 0 | 1 | 2 | 3
+
+export interface LessonProgress {
+  lessonId: string
+  contentVersion: string
+  subject: Subject
+  status: LessonStatus
+  currentSceneId?: string
+  completedExerciseIds: string[]
+  independentRound?: number
+  reviewStage: LessonReviewStage
+  nextReviewAt?: number
+  independentPassedAt?: number
+  completedAt?: number
+  updatedAt: number
+}
+
+export interface LessonAttempt {
+  id: string
+  lessonId: string
+  contentVersion: string
+  exerciseId: string
+  kind: 'checkpoint' | 'practice' | 'independent' | 'review'
+  round?: number
+  reviewStage?: LessonReviewStage
+  response: string
+  isCorrect: boolean | null
+  createdAt: number
+}
+
+export interface Question {
+  id: string
+  subject: Subject
+  type: QuestionType
+  question: string
+  options?: string[]
+  answer: string
+  analysis: string
+  tag?: string
+  section?: string
+  source?: QuestionSource
+  sourceLabel?: string
+  practiceType?: PracticeType
+  difficulty?: QuestionDifficulty
+  points?: number
+  estimatedMinutes?: number
+  groupId?: string
+  sourceYear?: number
+  sourceQuestionNo?: string
+  sourcePaperUrl?: string
+  sourceAnswerUrl?: string
+  questionImageUrl?: string
+  answerImageUrl?: string
+  passage?: string
+}

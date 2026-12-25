@@ -1,0 +1,242 @@
+{
+  "id": "math-domain-constraints",
+  "title": "函数定义域",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration": 239.833,
+  "voice": "Microsoft Huihui Desktop (zh-CN); Microsoft Zira Desktop (en-US examples)",
+  "synthesizedSpeech": true,
+  "audioNormalization": {
+    "targetLufs": -16,
+    "truePeakDb": -1.5,
+    "lra": 8
+  },
+  "sourceSha256": "c802eaffac81c2e63d8d91a63462697495d3823af28e2bba22ed654443752b91",
+  "chapters": [
+    {
+      "title": "先理解问题",
+      "start": 0.0
+    },
+    {
+      "title": "第一关：平方根",
+      "start": 27.5
+    },
+    {
+      "title": "第二关：分母",
+      "start": 64.333
+    },
+    {
+      "title": "同时满足与区间",
+      "start": 104.567
+    },
+    {
+      "title": "易错对比",
+      "start": 156.967
+    },
+    {
+      "title": "换你来做",
+      "start": 185.4
+    },
+    {
+      "title": "带着方法去练习",
+      "start": 225.1
+    }
+  ],
+  "beats": [
+    {
+      "key": "question",
+      "chapter": "先理解问题",
+      "visual": "domain-intro",
+      "cue": "哪些 x 可以放进去？",
+      "caption": "哪些数可以代替 x？只检查根号，或者只检查分母，都会漏掉条件。",
+      "speech": "这个函数里，哪些数可以代替艾克斯？有同学只检查根号，有同学只检查分母，最后都会漏掉条件。",
+      "start": 0.0,
+      "duration": 12.333333333333334,
+      "speechDuration": 11.8345
+    },
+    {
+      "key": "definition",
+      "chapter": "先理解问题",
+      "visual": "domain-intro",
+      "cue": "整个式子都要能计算",
+      "caption": "定义域，是让整个函数在实数范围内有意义的全部输入。",
+      "speech": "定义域，就是让整个函数有意义的全部输入。这里我们只考虑实数。一个地方可以算，另一个地方不能算，这个输入仍然不能使用。",
+      "start": 12.333,
+      "duration": 15.166666666666666,
+      "speechDuration": 14.6745
+    },
+    {
+      "key": "root-rule",
+      "chapter": "第一关：平方根",
+      "visual": "domain-root",
+      "cue": "平方根内：大于或等于 0",
+      "caption": "先看平方根。实数范围内，根号里面必须大于或等于零。",
+      "speech": "先看分子里的平方根。在实数范围内，根号里面必须大于或等于零。所以，艾克斯减一，大于或等于零。",
+      "start": 27.5,
+      "duration": 13.233333333333333,
+      "speechDuration": 12.7395
+    },
+    {
+      "key": "root-range",
+      "chapter": "第一关：平方根",
+      "visual": "domain-ray",
+      "cue": "x − 1 ≥ 0  →  x ≥ 1",
+      "caption": "两边同时加一，得到 x ≥ 1。把允许的范围画到数轴上。",
+      "speech": "两边同时加一，得到艾克斯大于或等于一。数轴上，从一开始，向右保留。",
+      "start": 40.733,
+      "duration": 10.033333333333333,
+      "speechDuration": 9.5245
+    },
+    {
+      "key": "include-one",
+      "chapter": "第一关：平方根",
+      "visual": "domain-one",
+      "cue": "1 能取到：画实心点",
+      "caption": "1 可以取，因为 √0 = 0；这时分母为 −1，也能正常计算。",
+      "speech": "注意，一可以取。因为零的平方根就是零；这时分母是负一，也能正常计算。所以，一要画成实心点。",
+      "start": 50.767,
+      "duration": 13.566666666666666,
+      "speechDuration": 13.0545
+    },
+    {
+      "key": "denominator-rule",
+      "chapter": "第二关：分母",
+      "visual": "domain-denominator",
+      "cue": "分母：不能等于 0",
+      "caption": "分母 x − 2 不能等于零，因此 x ≠ 2。",
+      "speech": "再看分母。分母不能等于零。所以，艾克斯减二不能等于零，也就是艾克斯不能等于二。",
+      "start": 64.333,
+      "duration": 11.666666666666666,
+      "speechDuration": 11.1595
+    },
+    {
+      "key": "denominator-pause",
+      "chapter": "第二关：分母",
+      "visual": "domain-predict",
+      "cue": "先想一想：2 能留下吗？",
+      "caption": "2 满足根号条件，能不能留下？请先停一下，自己判断。",
+      "speech": "现在想一想，二满足刚才的根号条件，能不能留下？停一下，再作出判断。",
+      "hold": 4,
+      "start": 76.0,
+      "duration": 13.966666666666667,
+      "speechDuration": 9.4695
+    },
+    {
+      "key": "exclude-two",
+      "chapter": "第二关：分母",
+      "visual": "domain-hole",
+      "cue": "2 使分母为 0：挖去这个点",
+      "caption": "不能留下。代入 2 后分母为零，所以必须挖去 2。",
+      "speech": "不能留下。因为代入二以后，分母变成了零。二虽然通过了根号检查，却没有通过分母检查。我们必须把它挖去。",
+      "start": 89.967,
+      "duration": 14.6,
+      "speechDuration": 14.1145
+    },
+    {
+      "key": "intersection",
+      "chapter": "同时满足与区间",
+      "visual": "domain-intersection",
+      "cue": "同时满足：取交集",
+      "caption": "两个限制要同时满足。任何一关不通过，这个输入就不能用。",
+      "speech": "这两个条件必须同时满足。一个数，必须在每一条限制里都合法，才能进入最后的答案。这就是求交集。",
+      "start": 104.567,
+      "duration": 13.033333333333333,
+      "speechDuration": 12.5295
+    },
+    {
+      "key": "boundary-test",
+      "chapter": "同时满足与区间",
+      "visual": "domain-test",
+      "cue": "用具体数，检查边界",
+      "caption": "0 不行，1 可以，2 不行，3 可以。用具体输入检查边界。",
+      "speech": "用几个数检查一下。零过不了根号这一关；一能通过两道检查；二被分母排除；三则可以保留。",
+      "start": 117.6,
+      "duration": 12.033333333333333,
+      "speechDuration": 11.5395
+    },
+    {
+      "key": "interval",
+      "chapter": "同时满足与区间",
+      "visual": "domain-interval",
+      "cue": "[1, 2) ∪ (2, +∞)",
+      "caption": "1 能取，用方括号；2 不能取，用圆括号。把允许的两段合起来。",
+      "speech": "把数轴写成区间。一能取到，用方括号；二不能取到，用圆括号。二右边的数也都允许，但二本身仍然排除。把这两段合起来。",
+      "start": 129.633,
+      "duration": 16.466666666666665,
+      "speechDuration": 15.9845
+    },
+    {
+      "key": "intersection-vs-union",
+      "chapter": "同时满足与区间",
+      "visual": "domain-interval",
+      "cue": "条件取交集；答案可分成两段",
+      "caption": "限制条件之间求交集；最后用两个区间的并集表示答案。",
+      "speech": "注意，前面是两个条件求交集，最后是用两个区间的并集表示答案。这两件事并不矛盾。",
+      "start": 146.1,
+      "duration": 10.866666666666667,
+      "speechDuration": 10.3845
+    },
+    {
+      "key": "root-denominator",
+      "chapter": "易错对比",
+      "visual": "domain-contrast",
+      "cue": "根号移到分母，会怎样？",
+      "caption": "如果根号在分母，既要根号内非负，又要整个分母不为零。",
+      "speech": "如果把根号放到分母，情况就更严格。根号里面既不能小于零，整个分母又不能等于零。",
+      "start": 156.967,
+      "duration": 11.166666666666666,
+      "speechDuration": 10.6595
+    },
+    {
+      "key": "strict-positive",
+      "chapter": "易错对比",
+      "visual": "domain-strict",
+      "cue": "两个要求合起来：x − 1 > 0",
+      "caption": "合并两个要求，得到 x > 1；这一次，1 也必须排除。",
+      "speech": "把两个要求合起来，根号里面就必须严格大于零。因此，这个新式子要求艾克斯大于一。这一次，一不能留下。关键是把限制一起检查。",
+      "start": 168.133,
+      "duration": 17.266666666666666,
+      "speechDuration": 16.7645
+    },
+    {
+      "key": "new-question",
+      "chapter": "换你来做",
+      "visual": "domain-quiz",
+      "cue": "暂停：分别写出两条限制",
+      "caption": "新题：g(x) = √(x + 3) / (x − 4)。先暂停，写条件、画数轴。",
+      "speech": "现在换你来做。分子是艾克斯加三的平方根，分母是艾克斯减四。请暂停视频，分别写出两个条件，再画数轴。不要只猜一个区间。",
+      "hold": 8,
+      "start": 185.4,
+      "duration": 25.233333333333334,
+      "speechDuration": 16.7495
+    },
+    {
+      "key": "new-answer",
+      "chapter": "换你来做",
+      "visual": "domain-answer",
+      "cue": "保留 −3，排除 4",
+      "caption": "x ≥ −3，同时 x ≠ 4。定义域为 [−3, 4) ∪ (4, +∞)。",
+      "speech": "根号要求艾克斯大于或等于负三，分母要求艾克斯不等于四。因此，保留负三，排除四，再把两段允许的范围合起来。",
+      "start": 210.633,
+      "duration": 14.466666666666667,
+      "speechDuration": 13.9545
+    },
+    {
+      "key": "recap",
+      "chapter": "带着方法去练习",
+      "visual": "domain-recap",
+      "cue": "列限制 → 求交集 → 检查端点",
+      "caption": "列出所有限制，取交集，检查端点。接下来，用页面里的新题独立验证。",
+      "speech": "记住这三个动作：列出所有限制，取交集，再检查端点。接下来，去完成页面里的另一组新题，看看自己能不能独立做到。",
+      "start": 225.1,
+      "duration": 14.733333333333333,
+      "speechDuration": 14.2295
+    }
+  ],
+  "creator": "⟡ NAPLEO · MATE",
+  "website": "https://matelec.me",
+  "videoSha256": "09a894e2778a1fa02028720b8dc4974685ca2cc83e50d86b5d2ad83db67dd24d",
+  "masterSha256": "c0ebefd84e1f0154939df22b43197c3cc4d374ab1880ab7188a6842ec52434e8",
+  "posterSha256": "91f6a67c5583355bfaa86f50024bc2afe42a3b728f596697786350753220fbd6"
+}

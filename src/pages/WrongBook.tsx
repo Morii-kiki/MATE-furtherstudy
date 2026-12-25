@@ -1,0 +1,448 @@
+import { useEffect, useMemo, useState } from 'react'
+import { selectedCourse, courses, labels } from '../utils/courses'
+import { Link, useLocation } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { format, startOfDay, subDays } from 'date-fns'
+import clsx from 'clsx'
+import { db } from '../db/db'
+import type { Course as Subject, WrongQuestion, WrongReviewRating } from '../db/types'
+import { XP } from '../utils/xp'
+import { useAppStore } from '../store/appStore'
+import { Button, Page } from '../components/ui'
+import { subjectMeta } from '../data/subjectMeta'
+import { syncQuiet } from '../utils/sync'
+import { reviewMatch, reviewRating, reviewRate } from '../utils/reviewEvidence'
+import { getMasteryScore, isStableQuestion, masteryLabel, scheduleWrongReview } from '../utils/wrongbook'
+import { unlockAchievement } from '../utils/achievements'
+import { todayStr } from '../utils/date'
+import { loadPublishedQuestionBank } from '../data/questions'
+
+type View = 'today' | 'library' | 'insights'
+type LibraryFilter = 'all' | 'due' | 'weak' | 'stable'
+
+interface SessionResult {
+  question: WrongQuestion
+  rating: WrongReviewRating
+  responseMatched?: boolean
+  masteryBefore: number
+  masteryAfter: number
+  intervalDays: number
+}
+
+const DAY = 24 * 3600 * 1000
+
+const RATING_META: Record<WrongReviewRating, { label: string; desc: string; tone: string; dot: string }> = {
+  again: { label: '没想起来', desc: '需要重新学习', tone: 'border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300', dot: 'bg-rose-500' },
+  hard: { label: '有点模糊', desc: '思路不够稳定', tone: 'border-amber-200 bg-amber-50 text-amber-700 hover:border-amber-300', dot: 'bg-amber-500' },
+  good: { label: '基本掌握', desc: '独立完成了', tone: 'border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-300', dot: 'bg-blue-500' },
+  easy: { label: '很熟练', desc: '快速且有把握', tone: 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-emerald-300', dot: 'bg-emerald-500' },
+}
+
+
+const dueText = (timestamp: number, now: number) => {
+  if (timestamp <= now) {
+    const overdueDays = Math.floor((now - timestamp) / DAY)
+    return overdueDays > 0 ? `逾期 ${overdueDays} 天` : '今天到期'
+  }
+  const days = Math.ceil((timestamp - now) / DAY)
+  return days <= 1 ? '明天复习' : `${days} 天后复习`
+}
+
+function MasteryBar({ question, compact = false }: { question: WrongQuestion; compact?: boolean }) {
+  const score = getMasteryScore(question)
+  const color = score >= 80 ? 'bg-emerald-500' : score >= 55 ? 'bg-blue-500' : score >= 25 ? 'bg-amber-500' : 'bg-rose-500'
+  return (
+    <div className={clsx('min-w-0', compact ? 'w-28' : 'w-full')}>
+      <div className="mb-1 flex items-center justify-between gap-3 text-[11px]"><span className="text-slate-400">{masteryLabel(score, isStableQuestion(question))}</span><strong className="tabular-nums text-slate-600">{score}%</strong></div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-slate-100"><div className={clsx('h-full rounded-full transition-[width]', color)} style={{ width: `${score}%` }} /></div>
+    </div>
+  )
+}
+
+function SubjectMark({ subject }: { subject: Subject }) {
+  return <span className={clsx('inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold', subjectMeta[subject].color)}>{subject === 'english' ? 'EN' : subject === 'math' ? '数' : '文'}</span>
+}
+
+export default function WrongBook() {
+  const [view, setView] = useState<View>('library')
+  const {search}=useLocation()
+  const chosen=selectedCourse(search)
+  const queueSubject=chosen || 'all'
+  const librarySubject=queueSubject
+  const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all')
+  const [query, setQuery] = useState('')
+  const [expandedId, setExpandedId] = useState<number | null>(null)
+  const [removeConfirmId, setRemoveConfirmId] = useState<number | null>(null)
+  const [sessionIds, setSessionIds] = useState<number[] | null>(null)
+  const [sessionIndex, setSessionIndex] = useState(0)
+  const [sessionStartedAt, setSessionStartedAt] = useState(0)
+  const [sessionResults, setSessionResults] = useState<SessionResult[]>([])
+  const [summary, setSummary] = useState<SessionResult[] | null>(null)
+  const [revealed, setRevealed] = useState(false)
+  const [response, setResponse] = useState('')
+  const [selectedOption, setSelectedOption] = useState('')
+  const [saving, setSaving] = useState(false)
+  const addXp = useAppStore((state) => state.addXp)
+
+  const allQuestions = useLiveQuery(() => db.wrongQuestions.toArray(), [], [])
+  useEffect(() => {
+    let active = true
+    void loadPublishedQuestionBank().then(async bank => {
+      if (!active) return
+      const byId = new Map(bank.questions.map(q => [q.id, q]))
+      await db.transaction('rw', db.wrongQuestions, async () => {
+        for (const row of await db.wrongQuestions.toArray()) {
+          const source = row.sourceId ? byId.get(row.sourceId) : undefined
+          if (row.id && source && ((!row.questionImageUrl && source.questionImageUrl) || (!row.answerImageUrl && source.answerImageUrl))) {
+            await db.wrongQuestions.update(row.id, { questionImageUrl: row.questionImageUrl || source.questionImageUrl, answerImageUrl: row.answerImageUrl || source.answerImageUrl })
+          }
+        }
+      })
+    })
+    return () => { active = false }
+  }, [])
+  const allReviews = useLiveQuery(() => db.wrongReviews.orderBy('reviewedAt').reverse().toArray(), [], [])
+  const wrongQuestions = useMemo(()=>chosen ? allQuestions.filter(q=>q.subject===chosen) : allQuestions,[chosen,allQuestions])
+  const reviews = chosen ? allReviews.filter(x=>x.subject===chosen) : allReviews
+  const now = Date.now()
+  const todayStart = startOfDay(new Date()).getTime()
+  const weekStart = startOfDay(subDays(new Date(), 6)).getTime()
+
+  const dueQuestions = useMemo(() => wrongQuestions
+    .filter((question) => question.nextReviewAt <= now)
+    .sort((a, b) => a.nextReviewAt - b.nextReviewAt || getMasteryScore(a) - getMasteryScore(b)), [wrongQuestions, now])
+  const overdueQuestions = dueQuestions.filter((question) => question.nextReviewAt < now - DAY)
+  const stableQuestions = wrongQuestions.filter(isStableQuestion)
+  const weakQuestions = [...wrongQuestions]
+    .filter((question) => !isStableQuestion(question))
+    .sort((a, b) => getMasteryScore(a) - getMasteryScore(b) || (b.lapseCount ?? b.wrongCount) - (a.lapseCount ?? a.wrongCount))
+  const weekReviews = reviews.filter((review) => review.reviewedAt >= weekStart)
+  const todayReviews = reviews.filter((review) => review.reviewedAt >= todayStart)
+  const week = reviewRate(weekReviews.filter(review => review.evidence === 'choice'))
+
+  const queue = dueQuestions.filter((question) => queueSubject === 'all' || question.subject === queueSubject)
+  useEffect(()=>{setSessionIds(null); setSummary(null);setQuery('');setLibraryFilter('all');setExpandedId(null)},[chosen])
+  const currentId = sessionIds?.[sessionIndex]
+  const currentQuestion = wrongQuestions.find((question) => question.id === currentId)
+
+  const libraryQuestions = useMemo(() => {
+    const keyword = query.trim().toLowerCase()
+    return wrongQuestions
+      .filter((question) => librarySubject === 'all' || question.subject === librarySubject)
+      .filter((question) => {
+        if (libraryFilter === 'due') return question.nextReviewAt <= now
+        if (libraryFilter === 'weak') return getMasteryScore(question) < 55
+        if (libraryFilter === 'stable') return isStableQuestion(question)
+        return true
+      })
+      .filter((question) => !keyword || `${question.question}${question.answer}${question.tag || ''}`.toLowerCase().includes(keyword))
+      .sort((a, b) => a.nextReviewAt - b.nextReviewAt)
+  }, [wrongQuestions, librarySubject, libraryFilter, query, now])
+
+  const startSession = (questions: WrongQuestion[]) => {
+    const ids = questions.map((question) => question.id).filter((id): id is number => typeof id === 'number').slice(0, 20)
+    if (!ids.length) return
+    setSessionIds(ids)
+    setSessionIndex(0)
+    setSessionStartedAt(Date.now())
+    setSessionResults([])
+    setSummary(null)
+    setRevealed(false)
+    setResponse('')
+    setSelectedOption('')
+  }
+
+  const closeSession = async (results: SessionResult[]) => {
+    if (results.length > 0) {
+      const elapsedMinutes = Math.max(1, Math.round((Date.now() - sessionStartedAt) / 60000))
+      for (const subject of courses) {
+        const count = results.filter((result) => result.question.subject === subject).length
+        if (!count) continue
+        await db.sessions.add({
+          date: todayStr(),
+          subject,
+          minutes: Math.max(1, Math.round(elapsedMinutes * count / results.length)),
+          category: 'review',
+          createdAt: Date.now(),
+        })
+      }
+    }
+    setSummary(results)
+    setSessionIds(null)
+    setSessionIndex(0)
+    setRevealed(false)
+    setResponse('')
+    setSelectedOption('')
+    syncQuiet()
+  }
+
+  const [reviewError, setReviewError] = useState('')
+  const match = currentQuestion && reviewMatch(currentQuestion, selectedOption)
+  const rateQuestion = async (requested: WrongReviewRating) => {
+    if (!currentQuestion?.id || saving || !sessionIds || !revealed) return
+    const rating = reviewRating(match, requested)
+    setReviewError('')
+    setSaving(true)
+    const reviewedAt = Date.now()
+    const schedule = scheduleWrongReview(currentQuestion, rating)
+    const nextReviewAt = reviewedAt + schedule.intervalDays * DAY
+    const answerGiven = selectedOption || response.trim()
+    const responseMatched = match
+    if (match === undefined) schedule.consecutiveCorrect = 0
+
+    try {
+      await db.transaction('rw', db.wrongQuestions, db.wrongReviews, async () => {
+        await db.wrongQuestions.update(currentQuestion.id!, {
+          reviewCount: currentQuestion.reviewCount + 1,
+          correctCount: currentQuestion.correctCount + (match === true ? 1 : 0),
+          wrongCount: currentQuestion.wrongCount + (match === false ? 1 : 0),
+          mastery: schedule.masteryAfter,
+          consecutiveCorrect: schedule.consecutiveCorrect,
+          lapseCount: schedule.lapseCount,
+          lastReviewAt: reviewedAt,
+          lastReviewAnswer: answerGiven || undefined,
+          lastReviewRating: rating,
+          nextReviewAt,
+        })
+        await db.wrongReviews.add({
+          wrongQuestionId: currentQuestion.id!,
+          subject: currentQuestion.subject,
+          rating,
+          response: answerGiven || undefined,
+          responseMatched, evidence: match === undefined ? 'self' : 'choice',
+          masteryBefore: schedule.masteryBefore,
+          masteryAfter: schedule.masteryAfter,
+          intervalDays: schedule.intervalDays,
+          reviewedAt,
+          nextReviewAt,
+        })
+      })
+
+      if (match === true && (rating === 'good' || rating === 'easy')) await addXp(XP.wrongCorrected)
+      const reviewTotal = await db.wrongReviews.count()
+      if (reviewTotal >= 10) await unlockAchievement('wrong_review_10')
+      if (reviewTotal >= 50) await unlockAchievement('wrong_review_50')
+
+      const nextResults = [...sessionResults, { question: currentQuestion, rating, responseMatched, ...schedule }]
+      setSessionResults(nextResults)
+      if (sessionIndex >= sessionIds.length - 1) await closeSession(nextResults)
+      else {
+        setSessionIndex((index) => index + 1)
+        setRevealed(false)
+        setResponse('')
+        setSelectedOption('')
+      }
+      syncQuiet()
+    } catch {
+      setReviewError('复习记录未能完整保存，请核对记录后重试。')
+    } finally { setSaving(false) }
+  }
+
+  const removeQuestion = async (question: WrongQuestion) => {
+    if (!question.id) return
+    if (removeConfirmId !== question.id) {
+      setRemoveConfirmId(question.id)
+      return
+    }
+    await db.transaction('rw', db.wrongQuestions, db.wrongReviews, async () => {
+      await db.wrongReviews.where('wrongQuestionId').equals(question.id!).delete()
+      await db.wrongQuestions.delete(question.id!)
+    })
+    setExpandedId(null)
+    setRemoveConfirmId(null)
+    syncQuiet()
+  }
+
+  if (sessionIds && currentQuestion) {
+    const progress = Math.round((sessionResults.length / sessionIds.length) * 100)
+    const selectedAnswer = selectedOption || response.trim()
+    return (
+      <Page width="wide" className="space-y-5">
+        <header className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-[var(--shadow-card)] md:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-sm font-bold text-white">R</span>
+              <div><h1 className="font-semibold text-slate-950">查漏复习</h1><p className="mt-0.5 text-xs text-slate-400">第 {sessionIndex + 1} 题，共 {sessionIds.length} 题</p></div>
+            </div>
+            <div className="flex items-center gap-4">
+              <span className="hidden text-xs text-slate-400 sm:block">先独立回忆，再查看答案</span>
+              <Button
+                variant="quiet"
+                size="sm"
+                onClick={() => sessionResults.length ? closeSession(sessionResults) : setSessionIds(null)}
+              >{sessionResults.length ? '结束本轮' : '退出'}</Button>
+            </div>
+          </div>
+          <div className="mt-4 flex items-center gap-3"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-[width]" style={{ width: `${progress}%` }} /></div><span className="w-9 text-right text-xs font-semibold tabular-nums text-slate-500">{progress}%</span></div>
+        </header>
+
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <main className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 md:px-8">
+              <div className="flex items-center gap-2"><SubjectMark subject={currentQuestion.subject} />{currentQuestion.tag && <span className="text-xs text-slate-400">{currentQuestion.tag}</span>}{currentQuestion.sourceYear && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{currentQuestion.sourceYear} 真题 · {currentQuestion.sourceQuestionNo}</span>}</div>
+              <div className="text-xs text-slate-400">历史错 {currentQuestion.wrongCount} 次 · 已复习 {currentQuestion.reviewCount} 次</div>
+            </div>
+
+            <div className="px-6 py-7 md:px-10 md:py-9">
+              {currentQuestion.passage && <details className="mb-6 rounded-xl border border-slate-200 bg-slate-50"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">查看阅读原文</summary><div className="max-h-64 overflow-y-auto border-t border-slate-200 px-5 py-4 text-sm leading-7 text-slate-600">{currentQuestion.passage}</div></details>}
+              <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-600">Active recall</div>
+              <h2 className="mt-3 whitespace-pre-line text-xl font-semibold leading-8 text-slate-950">{currentQuestion.question}</h2>
+              {currentQuestion.questionImageUrl && <img src={currentQuestion.questionImageUrl} alt="原题图片" className="mt-4 w-full rounded-xl" />}
+
+              {!revealed ? (
+                <div className="mt-7">
+                  {currentQuestion.options?.length ? (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {currentQuestion.options.map((option, index) => {
+                        const key = String.fromCharCode(65 + index)
+                        return <button key={key} type="button" onClick={() => setSelectedOption(key)} className={clsx('flex items-start gap-3 rounded-xl border p-4 text-left text-sm leading-6 transition', selectedOption === key ? 'border-blue-400 bg-blue-50 shadow-[0_0_0_3px_rgb(37_99_235/0.08)]' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50')}><span className={clsx('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold', selectedOption === key ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500')}>{key}</span><span className="text-slate-700">{option}</span></button>
+                      })}
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor="review-response" className="mb-2 block text-xs font-medium text-slate-600">先写下你的答案或解题思路</label>
+                      <textarea id="review-response" value={response} onChange={(event) => setResponse(event.target.value)} placeholder="不要急着看答案，先尝试独立回忆……" rows={5} className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:shadow-[var(--focus-ring)]" />
+                      <p className="mt-2 text-xs text-slate-400">开放题可以写关键步骤；如果已在纸上完成，也可以直接核对答案。</p>
+                    </div>
+                  )}
+                  <div className="mt-5 flex justify-end"><Button onClick={() => setRevealed(true)} disabled={Boolean(currentQuestion.options?.length && !selectedOption)} size="lg">核对答案 →</Button></div>
+                </div>
+              ) : (
+                <div className="mt-7 space-y-5">
+                  <section className="grid gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-5 sm:grid-cols-2">
+                    <div><span className="text-xs text-slate-400">你的作答</span><p className="mt-1 whitespace-pre-line text-sm font-medium leading-6 text-slate-700">{selectedAnswer || '（在纸上完成 / 未填写）'}</p></div>
+                    <div><span className="text-xs text-slate-400">参考答案</span><p className="mt-1 whitespace-pre-line text-sm font-semibold leading-6 text-emerald-700">{currentQuestion.answer || '该题暂无结构化参考答案，请结合解析自评。'}</p></div>
+                  </section>
+                  {currentQuestion.analysis && <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5"><h3 className="text-xs font-semibold text-blue-700">关键解析</h3><p className="mt-2 whitespace-pre-line text-sm leading-7 text-slate-700">{currentQuestion.analysis}</p></section>}
+                  {currentQuestion.answerImageUrl && <img src={currentQuestion.answerImageUrl} alt="参考答案图片" className="w-full rounded-xl" />}
+                  {currentQuestion.lastWrongAnswer && <p className="text-xs text-slate-400">首次/上次练习错误答案：<span className="text-rose-500">{currentQuestion.lastWrongAnswer}</span></p>}
+                  <section>
+                    <h3 className="mb-3 font-semibold text-slate-950" role="status">{match === false ? '选错了，明天再练一次' : match === true ? '回答正确，独立完成了吗？' : '对照参考答案自评 · 不计入客观正确率'}</h3>
+                    {reviewError && <p role="alert" className="mb-2 text-sm text-rose-700">{reviewError}</p>}
+                    <div className={match === false ? 'grid' : 'grid gap-3 sm:grid-cols-2 xl:grid-cols-4'}>
+                      {(Object.keys(RATING_META) as WrongReviewRating[]).filter(rating => match !== false || rating === 'again').map((rating) => {
+                        const meta = RATING_META[rating]
+                        const schedule = scheduleWrongReview(currentQuestion, rating)
+                        return <button key={rating} type="button" disabled={saving} onClick={() => rateQuestion(rating)} className={clsx('rounded-xl border p-4 text-left transition disabled:opacity-50', meta.tone)}><span className="flex items-center gap-2"><i className={clsx('h-2 w-2 rounded-full', meta.dot)} /><strong className="text-sm">{match === false ? '记为答错，继续复习 →' : meta.label}</strong></span><span className="mt-1 block text-[11px] opacity-75">{meta.desc}</span><span className="mt-3 block text-[11px] font-semibold">{schedule.intervalDays} 天后再复习</span></button>
+                      })}
+                    </div>
+                  </section>
+                </div>
+              )}
+            </div>
+          </main>
+
+          <aside className="space-y-4 lg:sticky lg:top-8">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]">
+              <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-slate-900">当前掌握度</h2><strong className="text-xl tabular-nums text-slate-950">{getMasteryScore(currentQuestion)}%</strong></div>
+              <div className="mt-4"><MasteryBar question={currentQuestion} /></div>
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-center"><div><strong className="block text-lg text-slate-900">{currentQuestion.consecutiveCorrect ?? 0}</strong><span className="text-[11px] text-slate-400">连续掌握</span></div><div><strong className="block text-lg text-rose-600">{currentQuestion.lapseCount ?? 0}</strong><span className="text-[11px] text-slate-400">复习返错</span></div></div>
+            </section>
+            <section className="rounded-2xl bg-slate-950 p-5 text-white shadow-[0_16px_32px_rgb(15_23_42/0.14)]"><p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-300">Review rule</p><h2 className="mt-2 font-semibold">真正掌握，不只是看懂</h2><p className="mt-2 text-xs leading-5 text-slate-400">选择题连续两次答对并自评会做，且掌握度达到 80%，才会标记为“稳定掌握”。答错会降低掌握度并缩短复习间隔。</p></section>
+          </aside>
+        </div>
+      </Page>
+    )
+  }
+
+  if (summary) {
+    const mastered = summary.filter((result) => result.rating === 'good' || result.rating === 'easy')
+    const hard = summary.filter((result) => result.rating === 'hard')
+    const again = summary.filter((result) => result.rating === 'again')
+    const recoveryRate = reviewRate(summary).label
+    return (
+      <Page width="wide" className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl bg-slate-950 px-6 py-8 text-white shadow-[0_18px_48px_rgb(15_23_42/0.18)] md:px-10 md:py-10">
+          <div className="absolute -right-20 -top-28 h-72 w-72 rounded-full bg-blue-500/20 blur-3xl" />
+          <div className="relative grid items-center gap-8 md:grid-cols-[180px_minmax(0,1fr)]">
+            <div className="mx-auto flex h-40 w-40 flex-col items-center justify-center rounded-full border-[10px] border-white/10 bg-white/5"><strong className="text-5xl tracking-[-0.05em]">{recoveryRate}</strong><span className="mt-1 text-xs text-slate-400">选择题正确率</span></div>
+            <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-300">Review complete</p><h1 className="mt-2 text-3xl font-bold tracking-[-0.03em]">这轮复习有结果了</h1><p className="mt-2 text-sm leading-6 text-slate-300">{again.length ? `仍有 ${again.length} 道题需要重新学习，系统已安排明天再次出现。` : '没有遗留的完全不会题，继续按计划复习即可。'}</p><div className="mt-6 grid max-w-xl grid-cols-3 gap-3">{[['自评会做', mastered.length, 'text-emerald-300'], ['仍模糊', hard.length, 'text-amber-300'], ['需重学', again.length, 'text-rose-300']].map(([label, value, tone]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3"><strong className={clsx('block text-2xl tabular-nums', tone)}>{value}</strong><span className="text-[11px] text-slate-400">{label}</span></div>)}</div></div>
+          </div>
+        </section>
+        <div className="flex flex-wrap gap-3"><Button onClick={() => { setSummary(null); setView('today') }} size="lg">返回今日复习</Button>{again.length > 0 && <Button onClick={() => startSession(again.map((result) => result.question))} variant="danger" size="lg">立即重练薄弱题</Button>}<button onClick={() => { setSummary(null); setView('insights') }} className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50">查看效果分析</button></div>
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]"><div className="border-b border-slate-100 px-6 py-4"><h2 className="font-semibold text-slate-950">本轮复习明细</h2><p className="mt-1 text-xs text-slate-400">每道题的掌握度变化和下次复习安排。</p></div><div className="divide-y divide-slate-100">{summary.map((result) => <div key={result.question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[minmax(0,1fr)_130px_130px] sm:items-center"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{result.question.question}</p><span className="mt-1 block text-xs text-slate-400">{RATING_META[result.rating].label}</span></div><div className="text-xs text-slate-500">掌握度 <strong className="ml-1 text-slate-900">{result.masteryBefore}% → {result.masteryAfter}%</strong></div><div className="text-xs text-slate-500"><strong className="text-slate-900">{result.intervalDays} 天后</strong>再复习</div></div>)}</div></section>
+      </Page>
+    )
+  }
+
+  const daySeries = Array.from({ length: 7 }, (_, index) => {
+    const date = startOfDay(subDays(new Date(), 6 - index))
+    const start = date.getTime()
+    const end = start + DAY
+    const dayReviews = reviews.filter((review) => review.reviewedAt >= start && review.reviewedAt < end)
+    const recovered = dayReviews.filter(review => review.evidence === 'choice' && review.responseMatched).length
+    return { label: format(date, 'MM/dd'), total: dayReviews.length, recovered }
+  })
+  const maxDayReviews = Math.max(1, ...daySeries.map((day) => day.total))
+  const outcomeCounts = (Object.keys(RATING_META) as WrongReviewRating[]).map((rating) => ({ rating, count: reviews.filter((review) => review.rating === rating).length }))
+
+  return (
+    <Page width="wide" className="space-y-6">
+      <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <nav aria-label="错题学科" className="flex flex-wrap items-center gap-2 text-sm">
+            {[undefined,...courses].map(id=><Link key={id??'all'} to={id?'/wrongbook?subject='+id:'/wrongbook'}
+              aria-current={chosen===id?'page':undefined} className={chosen===id?'rounded-full bg-blue-600 px-4 py-2 text-white':'rounded-full bg-white px-4 py-2 text-slate-600'}>
+              {id? labels[id]:'全部'}　{id?allQuestions.filter(q=>q.subject===id).length:allQuestions.length}
+            </Link>)}
+          </nav>
+        <nav className="inline-flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="错题本视图">
+          {[{ value: 'today' as const, label: '今日复习' }, { value: 'library' as const, label: '全部错题' }, { value: 'insights' as const, label: '效果分析' }].map((item) => <button key={item.value} type="button" onClick={() => setView(item.value)} className={clsx('h-9 rounded-lg px-4 text-sm font-medium transition', view === item.value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900')}>{item.label}</button>)}
+        </nav>
+      </header>
+
+      {view === 'today' && (
+        <>
+          <section className="relative overflow-hidden rounded-3xl bg-[#204762] px-6 py-7 text-white md:px-9 md:py-9">
+            <div className="absolute -right-20 -top-28 h-72 w-72 rounded-full bg-blue-500/20 blur-3xl" />
+            <div className="relative grid gap-8 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-center">
+              <div><span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-blue-200"><i className="h-1.5 w-1.5 rounded-full bg-blue-400" /> 今日复习队列</span><h2 className="mt-5 text-3xl font-bold tracking-[-0.035em]">{queue.length ? `今天有 ${queue.length} 道题需要确认` : '今天的到期任务已经清空'}</h2><p className="mt-3 max-w-xl text-sm leading-6 text-slate-400">{queue.length ? '系统会优先安排逾期和低掌握度题目，单轮最多 20 道，避免无效疲劳。' : '可以提前复习薄弱题，或者去随机练习发现新的知识缺口。'}</p><div className="mt-6 flex flex-wrap gap-3">{queue.length ? <Button onClick={() => startSession(queue)} size="lg" className="bg-blue-500 hover:bg-blue-400">开始今日复习 <span>→</span></Button> : weakQuestions.length ? <Button onClick={() => startSession(weakQuestions.slice(0, 10))} size="lg" className="bg-blue-500 hover:bg-blue-400">复习薄弱题 <span>→</span></Button> : <Link to={chosen ? '/practice?subject='+chosen : '/practice'} className="inline-flex h-11 items-center rounded-lg bg-blue-500 px-5 text-sm font-medium text-white hover:bg-blue-400">去练习发现错题 →</Link>}</div></div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-2">{[
+                ['今日待复习', queue.length, 'text-white'],
+                ['已逾期', overdueQuestions.filter((question) => queueSubject === 'all' || question.subject === queueSubject).length, 'text-rose-300'],
+                ['今日已复习', todayReviews.length, 'text-blue-300'],
+                ['稳定掌握', stableQuestions.length, 'text-emerald-300'],
+              ].map(([label, value, tone]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3"><strong className={clsx('block text-2xl tabular-nums', tone)}>{value}</strong><span className="text-[11px] text-slate-400">{label}</span></div>)}</div>
+            </div>
+          </section>
+
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
+              <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4"><div><h2 className="font-semibold text-slate-950">优先复习队列</h2><p className="mt-1 text-xs text-slate-400">按逾期程度与掌握度自动排序。</p></div><button onClick={() => setView('library')} className="text-xs font-medium text-blue-600 hover:text-blue-700">查看全部 →</button></div>
+              {queue.length ? <div className="divide-y divide-slate-100">{queue.slice(0, 6).map((question) => <div key={question.id} className="flex items-center gap-4 px-6 py-4 transition hover:bg-slate-50/70"><SubjectMark subject={question.subject} /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-800">{question.question}</p><div className="mt-1 flex items-center gap-2 text-[11px]"><span className={question.nextReviewAt < now - DAY ? 'text-rose-600' : 'text-amber-600'}>{dueText(question.nextReviewAt, now)}</span><span className="text-slate-300">·</span><span className="text-slate-400">错 {question.wrongCount} 次</span></div></div><div className="hidden sm:block"><MasteryBar question={question} compact /></div><Button onClick={() => startSession([question])} variant="secondary" size="sm">复习</Button></div>)}</div> : <div className="px-6 py-14 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-xl text-emerald-600">✓</div><h3 className="mt-4 font-semibold text-slate-900">没有到期错题</h3><p className="mt-1 text-sm text-slate-400">按计划回来即可，不需要反复刷已经掌握的题。</p></div>}
+            </section>
+
+            <aside className="space-y-5">
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]"><div className="flex items-center justify-between"><div><h2 className="text-sm font-semibold text-slate-900">近 7 天补漏效果</h2><p className="mt-1 text-[11px] text-slate-400">选项核对正确率，不含自评和旧记录</p></div><strong className="text-3xl tracking-[-0.04em] text-slate-950">{week.label}</strong></div><div className="mt-5 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{ width: week.label === '—' ? '0%' : week.label }} /></div><div className="mt-4 flex items-center justify-between text-xs text-slate-400"><span>{weekReviews.length} 次复习记录</span><button onClick={() => setView('insights')} className="font-medium text-blue-600">查看分析 →</button></div></section>
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]"><h2 className="text-sm font-semibold text-slate-900">最需要关注</h2><div className="mt-4 space-y-3">{weakQuestions.slice(0, 3).map((question) => <button key={question.id} onClick={() => startSession([question])} className="flex w-full items-center gap-3 rounded-xl bg-slate-50 p-3 text-left transition hover:bg-slate-100"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-50 text-[11px] font-bold text-rose-600">{getMasteryScore(question)}%</span><span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-700">{question.question}</span><span className="text-slate-300">›</span></button>)}{!weakQuestions.length && <p className="py-3 text-center text-xs text-slate-400">暂无薄弱题目</p>}</div></section>
+            </aside>
+          </div>
+        </>
+      )}
+
+      {view === 'library' && (
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
+          <div className="border-b border-slate-100 p-5 md:p-6"><div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="font-semibold text-slate-950">全部错题</h2><p className="mt-1 text-xs text-slate-400">搜索、筛选并随时发起单题复习。</p></div><div className="flex flex-col gap-2 sm:flex-row"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题目、答案或标签" className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:shadow-[var(--focus-ring)] sm:w-64" /></div></div><div className="mt-4 flex flex-wrap gap-2">{([{ value: 'all', label: `全部 ${wrongQuestions.length}` }, { value: 'due', label: `已到期 ${dueQuestions.length}` }, { value: 'weak', label: `薄弱 ${wrongQuestions.filter((question) => getMasteryScore(question) < 55).length}` }, { value: 'stable', label: `稳定掌握 ${stableQuestions.length}` }] as const).map((item) => <button key={item.value} onClick={() => setLibraryFilter(item.value)} className={clsx('rounded-full px-3 py-1.5 text-xs font-medium transition', libraryFilter === item.value ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}</div></div>
+          {libraryQuestions.length ? <div className="divide-y divide-slate-100">{libraryQuestions.map((question) => { const open = expandedId === question.id; return <div key={question.id}><div className="flex items-center gap-4 px-5 py-4 md:px-6"><SubjectMark subject={question.subject} /><button className="min-w-0 flex-1 text-left" onClick={() => setExpandedId(open ? null : question.id!)}><p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{question.question}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]"><span className={question.nextReviewAt <= now ? 'text-rose-600' : 'text-slate-400'}>{dueText(question.nextReviewAt, now)}</span><span className="text-slate-300">·</span><span className="text-slate-400">复习 {question.reviewCount} 次</span>{question.lastReviewRating && <><span className="text-slate-300">·</span><span className="text-slate-400">上次：{RATING_META[question.lastReviewRating].label}</span></>}</div></button><div className="hidden md:block"><MasteryBar question={question} compact /></div><Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button><button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button></div>{open && <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-5 md:pl-[84px]"><div className="grid gap-4 lg:grid-cols-2"><div><span className="text-xs text-slate-400">参考答案</span><p className="mt-1 whitespace-pre-line text-sm font-semibold leading-6 text-emerald-700">{question.answer || '暂无结构化答案'}</p>{question.lastWrongAnswer && <p className="mt-3 text-xs text-rose-500">练习时错误答案：{question.lastWrongAnswer}</p>}</div>{question.analysis && <div><span className="text-xs text-slate-400">解析</span><p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{question.analysis}</p></div>}</div><div className="mt-4 flex justify-end"><button onClick={() => removeQuestion(question)} onBlur={() => setTimeout(() => setRemoveConfirmId(null), 150)} className={clsx('rounded-lg px-3 py-2 text-xs font-medium transition', removeConfirmId === question.id ? 'bg-rose-600 text-white' : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600')}>{removeConfirmId === question.id ? '再次点击确认移除' : '从错题本移除'}</button></div></div>}</div>})}</div> : <div className="px-6 py-16 text-center"><div className="text-3xl">⌕</div><h3 className="mt-3 font-semibold text-slate-900">{wrongQuestions.length ? '没有符合条件的错题':'还没有错题'}</h3><p className="mt-1 text-sm text-slate-400">试试调整搜索词或筛选条件。</p></div>}
+        </section>
+      )}
+
+      {view === 'insights' && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[
+            ['累计复习', reviews.length, '所有可追踪复习事件', 'bg-blue-50 text-blue-600'],
+            ['选择题正确率', week.label, week.total ? `${week.right}/${week.total} 次答对` : '暂无可核验选择题', 'bg-emerald-50 text-emerald-600'],
+            ['稳定掌握', stableQuestions.length, '连续正确且掌握度 ≥ 80%', 'bg-violet-50 text-violet-600'],
+            ['复习返错', reviews.filter((review) => review.rating === 'again').length, '复习后仍未想起的次数', 'bg-rose-50 text-rose-600'],
+          ].map(([label, value, note, tone]) => <section key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]"><span className={clsx('inline-flex rounded-lg px-2.5 py-1 text-[11px] font-semibold', tone)}>{label}</span><strong className="mt-4 block text-3xl tracking-[-0.04em] text-slate-950">{value}</strong><p className="mt-1 text-xs text-slate-400">{note}</p></section>)}</div>
+
+          {reviews.length ? <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[var(--shadow-card)]"><div><h2 className="font-semibold text-slate-950">近 7 天复习趋势</h2><p className="mt-1 text-xs text-slate-400">蓝色为复习总量，绿色为系统核对正确的选择题数量。</p></div><div className="mt-8 flex h-52 items-end gap-3 border-b border-slate-200 px-1">{daySeries.map((day) => <div key={day.label} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><div className="flex h-[170px] w-full max-w-12 items-end justify-center gap-1"><div title={`${day.total} 次复习`} className="w-3 rounded-t bg-blue-200" style={{ height: `${Math.max(day.total ? 8 : 0, (day.total / maxDayReviews) * 100)}%` }} /><div title={`${day.recovered} 次答对`} className="w-3 rounded-t bg-emerald-500" style={{ height: `${Math.max(day.recovered ? 8 : 0, (day.recovered / maxDayReviews) * 100)}%` }} /></div><span className="text-[10px] text-slate-400">{day.label}</span></div>)}</div></section>
+            <aside className="space-y-5"><section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]"><h2 className="text-sm font-semibold text-slate-900">复习结果分布</h2><div className="mt-5 space-y-4">{outcomeCounts.map(({ rating, count }) => { const meta = RATING_META[rating]; const percentage = Math.round((count / reviews.length) * 100); return <div key={rating}><div className="mb-1.5 flex items-center justify-between text-xs"><span className="flex items-center gap-2 text-slate-600"><i className={clsx('h-2 w-2 rounded-full', meta.dot)} />{meta.label}</span><strong className="tabular-nums text-slate-800">{count} · {percentage}%</strong></div><div className="h-1.5 rounded-full bg-slate-100"><div className={clsx('h-full rounded-full', meta.dot)} style={{ width: `${percentage}%` }} /></div></div>})}</div></section><section className="rounded-2xl bg-slate-950 p-5 text-white"><p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-300">How to read</p><h2 className="mt-2 font-semibold">如何判断补漏有效？</h2><ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400"><li>• 选择题正确率仅统计系统核对结果</li><li>• “没想起来”占比高：需要回到知识点重学</li><li>• 自评题只安排复习，不计入连续答对</li><li>• 稳定题再次返错：系统会自动降级</li></ul></section></aside>
+          </div> : <section className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-[var(--shadow-card)]"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-xl text-blue-600">↗</div><h2 className="mt-4 font-semibold text-slate-900">完成一次复习后，这里才会有真实数据</h2><p className="mt-1 text-sm text-slate-400">旧错题会继续保留；新的复习事件从本次系统更新后开始记录。</p><Button onClick={() => setView('today')} className="mt-5">开始第一次可追踪复习</Button></section>}
+
+          {weakQuestions.length > 0 && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]"><div className="flex items-center justify-between border-b border-slate-100 px-6 py-4"><div><h2 className="font-semibold text-slate-950">反复失分题</h2><p className="mt-1 text-xs text-slate-400">按掌握度和返错次数排序，建议优先回到知识点重学。</p></div><Button onClick={() => startSession(weakQuestions.slice(0, 10))} variant="secondary" size="sm">集中复习</Button></div><div className="divide-y divide-slate-100">{weakQuestions.slice(0, 5).map((question, index) => <div key={question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[32px_minmax(0,1fr)_120px_100px] sm:items-center"><span className="text-xs font-semibold text-slate-300">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{question.question}</p><p className="mt-1 text-xs text-slate-400">返错 {question.lapseCount ?? 0} 次 · 历史错 {question.wrongCount} 次</p></div><MasteryBar question={question} compact /><Button onClick={() => startSession([question])} variant="quiet" size="sm">复习 →</Button></div>)}</div></section>}
+        </>
+      )}
+    </Page>
+  )
+}

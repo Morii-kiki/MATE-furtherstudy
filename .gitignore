@@ -1,0 +1,80 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+*.env
+*.env.*
+!*.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+*.internal.md
+__pycache__/
+
+# 采集缓存（可重新下载）
+scripts/raw/
+
+# 本地 PDF/界面验收产生的临时渲染文件
+tmp/
+
+# 本地 SSH/控制台请求回执可能包含临时凭据，不进入 Git
+.kimi-ssh-req-*.json
+
+# 服务器数据（用户、会话、云存档）
+server/data/
+server/*.log
+server/config.json
+
+# 需要单独授权/挂载的资源，以及本机验收与完整运维历史；不随源码交接。
+/public/question-assets/
+/public/school-crests/*
+!/public/school-crests/SOURCES.md
+/public/lesson-videos/048/
+/design/*
+!/design/lesson-video-048/
+/design/lesson-video-048/*
+!/design/lesson-video-048/scripts/
+!/design/lesson-video-050/
+/design/lesson-video-050/*
+!/design/lesson-video-050/storyboards.json
+/WEBSITE_AUDIT_*.md
+/MATE_ARCHITECTURE_RECHECK_*.md
+/MATE_LESSON_VIDEO_PIPELINE_20261116.md
+/MATE_LESSON_VIDEO_DESIGN_20261129.md
+
+# Gitee 社区版不支持 Git LFS；完整真题 PDF 作为本地数据单独维护
+浙江专升本英语真题12-25/
+浙江专升本数学真题12-25/
+
+# 新题采集投放区：原始题目可能含版权资料，不提交 Git
+题库待分类/*
+!题库待分类/README.md
+!题库待分类/分类规则,md
+
+# 独立的浏览器桥接工具，不属于学习平台源码
+LEC_BRIDGE/
+lec-bridge/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

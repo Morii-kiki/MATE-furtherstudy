@@ -1,0 +1,264 @@
+{
+  "id": "english-sentence-core",
+  "title": "英语句子主干",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "duration": 253.933,
+  "voice": "Microsoft Huihui Desktop (zh-CN); Microsoft Zira Desktop (en-US examples)",
+  "synthesizedSpeech": true,
+  "audioNormalization": {
+    "targetLufs": -16,
+    "truePeakDb": -1.5,
+    "lra": 8
+  },
+  "sourceSha256": "4e517fb0c5f2f4d5c73778896ec967963f2ac7a05b0ad31ddb13e06bee8e40d2",
+  "chapters": [
+    {
+      "title": "两个动作，哪个管主句",
+      "start": 0.0
+    },
+    {
+      "title": "找到主要对象",
+      "start": 23.333
+    },
+    {
+      "title": "确认修饰范围",
+      "start": 44.067
+    },
+    {
+      "title": "折叠，露出骨架",
+      "start": 73.0
+    },
+    {
+      "title": "把细节放回来",
+      "start": 107.5
+    },
+    {
+      "title": "换一句，再判断",
+      "start": 129.967
+    },
+    {
+      "title": "方法与边界",
+      "start": 165.9
+    },
+    {
+      "title": "换你来做",
+      "start": 198.2
+    },
+    {
+      "title": "带着方法去练习",
+      "start": 239.533
+    }
+  ],
+  "beats": [
+    {
+      "key": "question",
+      "chapter": "两个动作，哪个管主句",
+      "visual": "syntax-full",
+      "cue": "主句在说谁，做了什么？",
+      "caption": "长句里有 joined，也有 prepared。主句最想告诉我们的是什么？",
+      "speech": "读英语长句时，先不急着逐词翻译。这句话里有两个表示动作的词。但主句最想告诉我们的，究竟是谁做了什么？我们先找骨架，再把细节放回来。",
+      "start": 0.0,
+      "duration": 17.8,
+      "speechDuration": 17.2945
+    },
+    {
+      "key": "read-full",
+      "chapter": "两个动作，哪个管主句",
+      "visual": "syntax-full",
+      "cue": "先完整听一遍",
+      "caption": "The students who joined the club yesterday prepared a short presentation.",
+      "speech": "The students who joined the club yesterday prepared a short presentation.",
+      "voice": "en",
+      "start": 17.8,
+      "duration": 5.533333333333333,
+      "speechDuration": 5.0245
+    },
+    {
+      "key": "subject",
+      "chapter": "找到主要对象",
+      "visual": "syntax-subject",
+      "cue": "主要谈论的对象：学生",
+      "caption": "先保留 The students。不要看到第一个动词，就直接认定它是主句谓语。",
+      "speech": "这句话主要谈论的是学生。先把这个主要对象保留下来。接着，不要看到第一个动词，就马上认定它是主句谓语。我们还要检查，中间有没有一段内容，专门在描述这些学生。",
+      "start": 23.333,
+      "duration": 20.733333333333334,
+      "speechDuration": 20.2495
+    },
+    {
+      "key": "modifier",
+      "chapter": "确认修饰范围",
+      "visual": "syntax-modifier",
+      "cue": "这一整段，都在修饰 students",
+      "caption": "who joined the club yesterday：补充说明是哪些学生。",
+      "speech": "看中间这一整段。它补充说明，是昨天加入社团的那些学生。这段从句修饰的是前面的学生。里面的动作，是加入社团。",
+      "start": 44.067,
+      "duration": 15.066666666666666,
+      "speechDuration": 14.5845
+    },
+    {
+      "key": "boundary",
+      "chapter": "确认修饰范围",
+      "visual": "syntax-boundary",
+      "cue": "修饰块到 yesterday 结束",
+      "caption": "joined 属于从句；prepared 留在修饰块外面。注意判断范围。",
+      "speech": "这段从句里的动作，并不是后面主句的核心谓语。注意，修饰块到昨天这个时间词就结束；后面的准备，不属于这一段。",
+      "start": 59.133,
+      "duration": 13.866666666666667,
+      "speechDuration": 13.3645
+    },
+    {
+      "key": "fold",
+      "chapter": "折叠，露出骨架",
+      "visual": "syntax-fold",
+      "cue": "暂时折叠修饰块",
+      "caption": "暂时移开修饰语，观察前后剩下的主句。",
+      "speech": "现在，把修饰部分暂时移开。前后的主句就连起来了。看看，句子最主要的关系是不是清楚多了？",
+      "start": 73.0,
+      "duration": 12.033333333333333,
+      "speechDuration": 11.5445
+    },
+    {
+      "key": "read-core",
+      "chapter": "折叠，露出骨架",
+      "visual": "syntax-core",
+      "cue": "主句骨架，完整听一遍",
+      "caption": "The students prepared a short presentation.",
+      "speech": "The students prepared a short presentation.",
+      "voice": "en",
+      "start": 85.033,
+      "duration": 3.9,
+      "speechDuration": 3.3945
+    },
+    {
+      "key": "roles",
+      "chapter": "折叠，露出骨架",
+      "visual": "syntax-roles",
+      "cue": "主语核心 / 主句谓语 / 宾语",
+      "caption": "students 是主语核心；prepared 是主句谓语；后面说明准备了什么。",
+      "speech": "学生们准备了一次简短的展示。蓝色部分是主语的核心；绿色部分是主句谓语；后面说明准备了什么。注意，我们是在识别骨架，并没有说主语只能包含一个单词。",
+      "start": 88.933,
+      "duration": 18.566666666666666,
+      "speechDuration": 18.0745
+    },
+    {
+      "key": "restore",
+      "chapter": "把细节放回来",
+      "visual": "syntax-restore",
+      "cue": "昨天加入社团的那些学生",
+      "caption": "yesterday 修饰加入社团的动作。折叠是分析方法，不是删掉原句信息。",
+      "speech": "再把细节放回来。原句说的是，昨天加入社团的那些学生，准备了一次简短的展示。昨天说明的是加入社团的时间。暂时折叠修饰语，是为了分析结构，并不表示翻译时可以把这些信息丢掉。",
+      "start": 107.5,
+      "duration": 22.466666666666665,
+      "speechDuration": 21.9545
+    },
+    {
+      "key": "book-read",
+      "chapter": "换一句，再判断",
+      "visual": "syntax-book",
+      "cue": "这次主要在说什么？",
+      "caption": "The book that Mia borrowed yesterday explains the topic clearly.",
+      "speech": "The book that Mia borrowed yesterday explains the topic clearly.",
+      "voice": "en",
+      "start": 129.967,
+      "duration": 5.0,
+      "speechDuration": 4.5195
+    },
+    {
+      "key": "book-modifier",
+      "chapter": "换一句，再判断",
+      "visual": "syntax-book-modifier",
+      "cue": "that 开头的部分，修饰 book",
+      "caption": "主要对象是书；that Mia borrowed yesterday 说明是哪一本书。",
+      "speech": "这次主要谈论的是一本书。中间这段，说明这是米娅昨天借的那本书。先确认它的修饰范围，再看看后面真正要说的事情。",
+      "start": 134.967,
+      "duration": 15.033333333333333,
+      "speechDuration": 14.5345
+    },
+    {
+      "key": "book-core",
+      "chapter": "换一句，再判断",
+      "visual": "syntax-book-core",
+      "cue": "主句谓语：explains",
+      "caption": "The book explains the topic clearly. 主语核心是 book，主句谓语是 explains。",
+      "speech": "暂时移开这段修饰语。主句的意思是，这本书把这个话题解释得很清楚。主句谓语，表示解释；借书的动作，属于前面的修饰从句。",
+      "start": 150.0,
+      "duration": 15.9,
+      "speechDuration": 15.3995
+    },
+    {
+      "key": "method",
+      "chapter": "方法与边界",
+      "visual": "syntax-method",
+      "cue": "找对象 → 划范围 → 核对关系",
+      "caption": "先找主要对象，再划清修饰范围，最后核对主句关系。",
+      "speech": "遇到类似句子，先找主要谈论的对象，再确认修饰语从哪里开始、到哪里结束，最后核对剩下的主句是否表达了完整关系。",
+      "start": 165.9,
+      "duration": 13.733333333333333,
+      "speechDuration": 13.2245
+    },
+    {
+      "key": "caution",
+      "chapter": "方法与边界",
+      "visual": "syntax-caution",
+      "cue": "不要见到 who / that 就随意删词",
+      "caption": "这里练的是带修饰从句的常见例句；不要把方法机械套在所有句子上。",
+      "speech": "不要把第一个动词当成固定答案，也不要看到关系词，就随便删掉后面的内容。英语的谓语也可能由多个词组成。这节课，我们先练习这些带修饰从句的常见例句。",
+      "start": 179.633,
+      "duration": 18.566666666666666,
+      "speechDuration": 18.0745
+    },
+    {
+      "key": "quiz-read",
+      "chapter": "换你来做",
+      "visual": "syntax-quiz",
+      "cue": "哪个词是主句谓语？",
+      "caption": "The driver who checked the map parked the bus.",
+      "speech": "The driver who checked the map parked the bus.",
+      "voice": "en",
+      "start": 198.2,
+      "duration": 3.9,
+      "speechDuration": 3.4145
+    },
+    {
+      "key": "quiz-pause",
+      "chapter": "换你来做",
+      "visual": "syntax-quiz",
+      "cue": "暂停，先自己判断",
+      "caption": "请先暂停：划出修饰范围，再判断主句谓语。",
+      "speech": "最后试一试。请暂停视频，先找修饰范围，再在查看地图和停放巴士这两个动作之间，判断哪个是主句要说的事情。",
+      "hold": 8,
+      "start": 202.1,
+      "duration": 22.066666666666666,
+      "speechDuration": 13.5595
+    },
+    {
+      "key": "quiz-answer",
+      "chapter": "换你来做",
+      "visual": "syntax-answer",
+      "cue": "主句谓语：parked",
+      "caption": "who checked the map 修饰 driver；主句是 The driver parked the bus.",
+      "speech": "中间的修饰语，说明是哪一位司机。暂时移开后，主句说的是，这位司机停好了巴士。所以，主句谓语是表示停放的那个词。",
+      "start": 224.167,
+      "duration": 15.366666666666667,
+      "speechDuration": 14.8795
+    },
+    {
+      "key": "recap",
+      "chapter": "带着方法去练习",
+      "visual": "syntax-recap",
+      "cue": "去做另一道新题，独立验证",
+      "caption": "先抓主干，再补细节。接下来，完成页面里的新题，验证自己是否会判断。",
+      "speech": "先抓住主干，再把细节放回来。接下来，请完成页面里的另一道新题，确认自己能够独立判断，而不是只记住刚才的答案。",
+      "start": 239.533,
+      "duration": 14.4,
+      "speechDuration": 13.9145
+    }
+  ],
+  "creator": "⟡ NAPLEO · MATE",
+  "website": "https://matelec.me",
+  "videoSha256": "31b563174a778d1014410defa1d230f8bd2b4c13ea9d0d8d45ae0cb839459c58",
+  "masterSha256": "3bbfa77998cd0a52db64a991df763eca8c6cdfcd01713b908dd0763a9e94f505",
+  "posterSha256": "2cd65a81424a374cab9a62e7f7688efe4a364542320c734268001ae2d115dcc8"
+}

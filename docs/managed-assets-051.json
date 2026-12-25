@@ -1,0 +1,14 @@
+{
+  "papers": {
+    "files": 56,
+    "sha256": "5c938c4c2453119286e1e897ba9a8367ae5658adf44546daf4a42ecfca3dea41"
+  },
+  "questionImages": {
+    "files": 673,
+    "sha256": "c597443384a625e595c57c6b3e336fec8a832fdeb5d6c762a7ae95f4d671f9cf"
+  },
+  "schoolIdentity": {
+    "files": 45,
+    "sha256": "876e5f93dc2f30f9d5e86c3fe307a2b35f4ae372011b6068540b9e90fe002166"
+  }
+}
