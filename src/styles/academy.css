@@ -126,10 +126,11 @@ body:has(.academy) { background: #fff; }
 .academy .ui-page-header+* {margin-top: .9rem}
 .academy .app-route-surface { position:relative; }
 .academy .ui-page {padding-top:25px}
-html[data-ui-motion=route]:has(.academy)::view-transition-new(app-page) {animation: academy-enter .38s cubic-bezier(.2,.76,.24,1) both}
-html[data-ui-motion=route]:has(.academy)::view-transition-old(app-page) {animation: academy-leave .19s ease-in both}
+/* Only snapshot the outgoing surface. Incoming sections animate independently. */
+html[data-ui-motion=route] .academy .app-route-surface[data-motion-state=entering] {view-transition-name:none}
+html[data-ui-motion=route]:has(.academy)::view-transition-old(app-page) {animation: academy-leave 160ms ease-in-out both}
 @keyframes academy-enter { from { opacity:.16; transform:translateX(var(--academy-slide,60px)) scale(.925) } to {opacity:1; transform:none} }
-@keyframes academy-leave { to {opacity:0;transform:translateX(calc(-.48 * var(--academy-slide,60px))) scale(.975)} }
+@keyframes academy-leave { to {opacity:0;transform:translateY(calc(-1.5 * var(--route-motion-offset,12px)))} }
 .academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
 @media(max-width:1280px){
  .academy-bar {gap:14px}.academy-tools{gap:9px}.academy-tabs{gap:6px}.academy-title h1 {font-size:24px}
