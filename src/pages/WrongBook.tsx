@@ -12,7 +12,7 @@ import { Button, Page } from '../components/ui'
 import { subjectMeta } from '../data/subjectMeta'
 import { syncQuiet } from '../utils/sync'
 import { reviewMatch, reviewRating, reviewRate } from '../utils/reviewEvidence'
-import { getMasteryScore, isStableQuestion, masteryLabel, scheduleWrongReview } from '../utils/wrongbook'
+import { getMasteryScore, isStableQuestion, masteryLabel, scheduleWrongReview, wrongOriginOf } from '../utils/wrongbook'
 import { unlockAchievement } from '../utils/achievements'
 import { todayStr } from '../utils/date'
 import { loadPublishedQuestionBank } from '../data/questions'
@@ -20,7 +20,24 @@ import { units as studyUnits } from '../data/studyUnits'
 
 type View = 'today' | 'library' | 'insights' | 'report'
 type LibraryFilter = 'all' | 'due' | 'weak' | 'stable'
+type GroupDimension = 'origin' | 'type' | 'module' | 'none'
 const QUESTION_TYPE_LABELS: Record<NonNullable<WrongQuestion['questionType']>, string> = { single: '选择题', blank: '填空题', judge: '判断题' }
+const GROUP_DIMENSIONS: { value: GroupDimension; label: string }[] = [
+  { value: 'origin', label: '按来源' },
+  { value: 'type', label: '按题型' },
+  { value: 'module', label: '按模块' },
+  { value: 'none', label: '不分组' },
+]
+const GROUP_DIMENSION_KEY = 'mate-wrongbook-group-v1'
+const loadGroupDimension = (): GroupDimension => {
+  try {
+    const raw = localStorage.getItem(GROUP_DIMENSION_KEY);
+    return GROUP_DIMENSIONS.some(item => item.value === raw) ? raw as GroupDimension : 'origin';
+  } catch { return 'origin'; }
+}
+const saveGroupDimension = (value: GroupDimension) => {
+  try { localStorage.setItem(GROUP_DIMENSION_KEY, value); } catch { /* storage unavailable */ }
+}
 
 interface SessionResult {
   question: WrongQuestion
@@ -122,6 +139,15 @@ function questionCategory(question: WrongQuestion) {
   return question.questionType ? QUESTION_TYPE_LABELS[question.questionType] : '未分类'
 }
 
+/** 错题分类维度：来源（真题练习 / 平常随机练习）、题型、模块或不分组，随时可调。 */
+const groupLabel = (question: WrongQuestion, dimension: GroupDimension) => {
+  if (dimension === 'origin') return wrongOriginOf(question) === 'exam' ? '真题练习' : '平常随机练习'
+  if (dimension === 'type') return question.questionType ? QUESTION_TYPE_LABELS[question.questionType] : '未分类题型'
+  if (dimension === 'module') return questionCategory(question)
+  return '全部错题'
+}
+const dimensionLabel = (dimension: GroupDimension) => GROUP_DIMENSIONS.find(item => item.value === dimension)?.label || '按来源'
+
 export default function WrongBook() {
   const [view, setView] = useState<View>('library')
   const {search}=useLocation()
@@ -129,6 +155,8 @@ export default function WrongBook() {
   const queueSubject=chosen || 'all'
   const librarySubject=queueSubject
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all')
+  const [groupDimension, setGroupDimension] = useState<GroupDimension>(loadGroupDimension)
+  const [activeGroup, setActiveGroup] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [removeConfirmId, setRemoveConfirmId] = useState<number | null>(null)
@@ -178,7 +206,7 @@ export default function WrongBook() {
   const reportCategories = useMemo<CategoryReport[]>(() => {
     const groups = new Map<string, { subject: Subject; label: string; questions: WrongQuestion[] }>()
     for (const question of wrongQuestions) {
-      const label = questionCategory(question)
+      const label = groupLabel(question, groupDimension)
       const key = `${question.subject}::${label}`
       const group = groups.get(key) ?? { subject: question.subject, label, questions: [] }
       group.questions.push(question)
@@ -197,7 +225,7 @@ export default function WrongBook() {
         }
       })
       .sort((a, b) => b.weakCount - a.weakCount || b.wrongTotal - a.wrongTotal || a.mastery - b.mastery || b.questions.length - a.questions.length)
-  }, [wrongQuestions, now])
+  }, [wrongQuestions, now, groupDimension])
   const reportSubjects = courses.filter((subject) => reportCategories.some((category) => category.subject === subject))
   const reportWrongTotal = wrongQuestions.reduce((sum, question) => sum + question.wrongCount, 0)
   const reportWeakTotal = wrongQuestions.filter((question) => getMasteryScore(question) < 55).length
@@ -208,7 +236,7 @@ export default function WrongBook() {
   const week = reviewRate(weekReviews.filter(review => review.evidence === 'choice'))
 
   const queue = dueQuestions.filter((question) => queueSubject === 'all' || question.subject === queueSubject)
-  useEffect(()=>{setSessionIds(null); setSummary(null);setQuery('');setLibraryFilter('all');setExpandedId(null)},[chosen])
+  useEffect(()=>{setSessionIds(null); setSummary(null);setQuery('');setLibraryFilter('all');setExpandedId(null);setActiveGroup(null)},[chosen])
   const currentId = sessionIds?.[sessionIndex]
   const currentQuestion = wrongQuestions.find((question) => question.id === currentId)
 
@@ -223,8 +251,32 @@ export default function WrongBook() {
         return true
       })
       .filter((question) => !keyword || `${question.question}${question.answer}${question.tag || ''}`.toLowerCase().includes(keyword))
+      .filter((question) => !activeGroup || groupLabel(question, groupDimension) === activeGroup)
       .sort((a, b) => a.nextReviewAt - b.nextReviewAt)
-  }, [wrongQuestions, librarySubject, libraryFilter, query, now])
+  }, [wrongQuestions, librarySubject, libraryFilter, query, now, activeGroup, groupDimension])
+
+  const libraryGroups = useMemo(() => {
+    if (groupDimension === 'none') return [] as { label: string; questions: WrongQuestion[] }[]
+    const groups = new Map<string, WrongQuestion[]>()
+    for (const question of libraryQuestions) {
+      const label = groupLabel(question, groupDimension)
+      const list = groups.get(label) || []
+      list.push(question)
+      groups.set(label, list)
+    }
+    const entries = [...groups.entries()].map(([label, questions]) => ({ label, questions }))
+    if (groupDimension === 'origin') {
+      const order = ['真题练习', '平常随机练习']
+      return entries.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label))
+    }
+    return entries.sort((a, b) => b.questions.length - a.questions.length || a.label.localeCompare(b.label))
+  }, [libraryQuestions, groupDimension])
+
+  const changeGroupDimension = (value: GroupDimension) => {
+    setGroupDimension(value)
+    saveGroupDimension(value)
+    setActiveGroup(null)
+  }
 
   const startSession = (questions: WrongQuestion[]) => {
     const ids = questions.map((question) => question.id).filter((id): id is number => typeof id === 'number').slice(0, 20)
@@ -474,6 +526,30 @@ export default function WrongBook() {
     </div>
   </div>
 
+  const renderQuestionRow = (question: WrongQuestion) => {
+    const open = expandedId === question.id
+    return <div key={question.id}>
+      <div className="flex items-center gap-4 px-5 py-4 md:px-6">
+        <SubjectMark subject={question.subject} />
+        <button className="min-w-0 flex-1 text-left" onClick={() => setExpandedId(open ? null : question.id!)}>
+          <p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{question.question}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+            <span className={question.nextReviewAt <= now ? 'text-rose-600' : 'text-slate-400'}>{dueText(question.nextReviewAt, now)}</span>
+            <span className="text-slate-300">·</span>
+            <span className="text-slate-400">复习 {question.reviewCount} 次</span>
+            {groupDimension !== 'none' && <><span className="text-slate-300">·</span><span className="font-medium text-[#245476]">{groupLabel(question, groupDimension)}</span></>}
+            {question.sourceYear && <><span className="text-slate-300">·</span><span className="font-medium text-amber-700">{question.sourceYear} 真题 · 第 {question.sourceQuestionNo} 题</span></>}
+            {question.lastReviewRating && <><span className="text-slate-300">·</span><span className="text-slate-400">上次：{RATING_META[question.lastReviewRating].label}</span></>}
+          </div>
+        </button>
+        <div className="hidden md:block"><MasteryBar question={question} compact /></div>
+        <Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button>
+        <button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button>
+      </div>
+      {open && renderExpanded(question)}
+    </div>
+  }
+
   return (
     <Page width="wide" className="space-y-6">
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -522,8 +598,37 @@ export default function WrongBook() {
 
       {view === 'library' && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
-          <div className="border-b border-slate-100 p-5 md:p-6"><div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="font-semibold text-slate-950">全部错题</h2><p className="mt-1 text-xs text-slate-400">搜索、筛选并随时发起单题复习。</p></div><div className="flex flex-col gap-2 sm:flex-row"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题目、答案或标签" className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:shadow-[var(--focus-ring)] sm:w-64" /></div></div><div className="mt-4 flex flex-wrap gap-2">{([{ value: 'all', label: `全部 ${wrongQuestions.length}` }, { value: 'due', label: `已到期 ${dueQuestions.length}` }, { value: 'weak', label: `薄弱 ${wrongQuestions.filter((question) => getMasteryScore(question) < 55).length}` }, { value: 'stable', label: `稳定掌握 ${stableQuestions.length}` }] as const).map((item) => <button key={item.value} onClick={() => setLibraryFilter(item.value)} className={clsx('rounded-full px-3 py-1.5 text-xs font-medium transition', libraryFilter === item.value ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}</div></div>
-          {libraryQuestions.length ? <div className="divide-y divide-slate-100">{libraryQuestions.map((question) => { const open = expandedId === question.id; return <div key={question.id}><div className="flex items-center gap-4 px-5 py-4 md:px-6"><SubjectMark subject={question.subject} /><button className="min-w-0 flex-1 text-left" onClick={() => setExpandedId(open ? null : question.id!)}><p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{question.question}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]"><span className={question.nextReviewAt <= now ? 'text-rose-600' : 'text-slate-400'}>{dueText(question.nextReviewAt, now)}</span><span className="text-slate-300">·</span><span className="text-slate-400">复习 {question.reviewCount} 次</span>{question.sourceYear && <><span className="text-slate-300">·</span><span className="font-medium text-amber-700">{question.sourceYear} 真题 · 第 {question.sourceQuestionNo} 题</span></>}{question.lastReviewRating && <><span className="text-slate-300">·</span><span className="text-slate-400">上次：{RATING_META[question.lastReviewRating].label}</span></>}</div></button><div className="hidden md:block"><MasteryBar question={question} compact /></div><Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button><button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button></div>{open && renderExpanded(question)}</div>})}</div> : <div className="px-6 py-16 text-center"><div className="text-3xl">⌕</div><h3 className="mt-3 font-semibold text-slate-900">{wrongQuestions.length ? '没有符合条件的错题':'还没有错题'}</h3><p className="mt-1 text-sm text-slate-400">试试调整搜索词或筛选条件。</p></div>}
+          <div className="border-b border-slate-100 p-5 md:p-6"><div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="font-semibold text-slate-950">全部错题</h2><p className="mt-1 text-xs text-slate-400">搜索、筛选并随时发起单题复习。</p></div><div className="flex flex-col gap-2 sm:flex-row"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题目、答案或标签" className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:shadow-[var(--focus-ring)] sm:w-64" /></div></div><div className="mt-4 flex flex-wrap gap-2">{([{ value: 'all', label: `全部 ${wrongQuestions.length}` }, { value: 'due', label: `已到期 ${dueQuestions.length}` }, { value: 'weak', label: `薄弱 ${wrongQuestions.filter((question) => getMasteryScore(question) < 55).length}` }, { value: 'stable', label: `稳定掌握 ${stableQuestions.length}` }] as const).map((item) => <button key={item.value} onClick={() => setLibraryFilter(item.value)} className={clsx('rounded-full px-3 py-1.5 text-xs font-medium transition', libraryFilter === item.value ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}</div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3" data-testid="wrong-group-dimension">
+            <span className="text-xs font-semibold text-slate-500">分类方式</span>
+            {GROUP_DIMENSIONS.map(item => <button key={item.value} type="button" aria-pressed={groupDimension === item.value} onClick={() => changeGroupDimension(item.value)} className={clsx('rounded-lg px-3 py-1.5 text-xs font-medium transition', groupDimension === item.value ? 'bg-[#245476] text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}
+            {activeGroup && <button type="button" onClick={() => setActiveGroup(null)} className="ml-auto text-xs font-medium text-blue-600">只看「{activeGroup}」 · 清除</button>}
+          </div>
+        </div>
+          {libraryQuestions.length ? (
+            groupDimension === 'none' ? (
+              <div className="divide-y divide-slate-100">{libraryQuestions.map(renderQuestionRow)}</div>
+            ) : (
+              <div data-testid="wrong-group-list">
+                {libraryGroups.map(group => {
+                  const weakCount = group.questions.filter(question => getMasteryScore(question) < 55).length
+                  const focused = activeGroup === group.label
+                  return <section key={group.label} className="border-b border-slate-100 last:border-b-0">
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 px-5 py-3 md:px-6">
+                      <button type="button" onClick={() => setActiveGroup(focused ? null : group.label)} className="flex flex-wrap items-center gap-2 text-left">
+                        <span className="text-sm font-semibold text-slate-900">{group.label}</span>
+                        <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-600">{group.questions.length} 题</span>
+                        {weakCount > 0 && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600">薄弱 {weakCount}</span>}
+                        <span className="text-[11px] font-medium text-blue-600">{focused ? '取消只看这一类' : '只看这一类'}</span>
+                      </button>
+                      <Button onClick={() => startSession(group.questions)} variant="secondary" size="sm">复习这一类</Button>
+                    </div>
+                    <div className="divide-y divide-slate-100">{group.questions.map(renderQuestionRow)}</div>
+                  </section>
+                })}
+              </div>
+            )
+          ) : <div className="px-6 py-16 text-center"><div className="text-3xl">⌕</div><h3 className="mt-3 font-semibold text-slate-900">{wrongQuestions.length ? '没有符合条件的错题':'还没有错题'}</h3><p className="mt-1 text-sm text-slate-400">试试调整搜索词或筛选条件。</p></div>}
         </section>
       )}
 
@@ -551,7 +656,11 @@ export default function WrongBook() {
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-600">Error category report</p>
               <h2 className="mt-1 text-2xl font-bold tracking-[-0.03em] text-slate-950">错题分类报告</h2>
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">按知识点和错误类别汇总{chosen ? `「${labels[chosen]}」` : '全部学科'}的错题。优先按知识点归类，无法识别的题目按标签、题型归类。</p>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">当前{dimensionLabel(groupDimension)}汇总{chosen ? `「${labels[chosen]}」` : '全部学科'}的错题；分类方式随时可调，列表与报告同步更新。</p>
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3" data-testid="wrong-group-dimension">
+                <span className="text-xs font-semibold text-slate-500">分类方式</span>
+                {GROUP_DIMENSIONS.map(item => <button key={item.value} type="button" aria-pressed={groupDimension === item.value} onClick={() => changeGroupDimension(item.value)} className={clsx('rounded-lg px-3 py-1.5 text-xs font-medium transition', groupDimension === item.value ? 'bg-[#245476] text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}
+              </div>
             </div>
             <Link to={chosen ? `/practice?subject=${chosen}` : '/practice'} className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">去练习新题 →</Link>
           </section>

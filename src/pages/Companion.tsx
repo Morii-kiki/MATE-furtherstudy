@@ -656,7 +656,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
             await recordWrongAnswer({
               id: q.id, subject: 'chinese', type: q.type, question: q.question,
               options: q.options, answer: q.answer, analysis: q.analysis, tag: q.tag,
-              sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo,
+              sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo, origin: 'exam',
               sourcePaperUrl: q.sourcePaperUrl, sourceAnswerUrl: q.sourceAnswerUrl,
             }, mine)
           }
@@ -783,7 +783,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
       await recordWrongAnswer({
         id: q.id, subject: 'chinese', type: q.type, question: q.question,
         options: q.options, answer: q.answer, analysis: q.analysis, tag: q.tag,
-        sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo,
+        sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo, origin: 'exam',
         sourcePaperUrl: q.sourcePaperUrl, sourceAnswerUrl: q.sourceAnswerUrl,
       }, mine)
       update({ wrongRecorded: [...new Set([...(loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []), q.number])] })

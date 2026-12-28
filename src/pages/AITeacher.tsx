@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { selectedCourse, labels } from "../utils/courses";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -79,6 +79,14 @@ const loadZhDialogType = (): ZhDialogType => {
 };
 const saveZhDialogType = (value: ZhDialogType) => {
   try { localStorage.setItem(ZH_DIALOG_TYPE_KEY, value); } catch { /* storage unavailable */ }
+};
+/** 树形对话默认关闭；开启后同一会话内的消息可像项目目录一样分叉成多条支线。 */
+const ZH_TREE_MODE_KEY = "mate-zh-ai-tree-mode-v1";
+const loadZhTreeMode = () => {
+  try { return localStorage.getItem(ZH_TREE_MODE_KEY) === "1"; } catch { return false; }
+};
+const saveZhTreeMode = (on: boolean) => {
+  try { localStorage.setItem(ZH_TREE_MODE_KEY, on ? "1" : "0"); } catch { /* storage unavailable */ }
 };
 
 const ZH_AI_MEMORY_KEY = "mate-zh-ai-memory-v1";
@@ -173,6 +181,10 @@ export default function AITeacher() {
   const [zhDialogType, setZhDialogType] = useState<ZhDialogType>(() => initialZhMemoryRef.current?.dialogType || loadZhDialogType());
   const [zhUseAnswer, setZhUseAnswer] = useState(() => initialZhMemoryRef.current?.useAnswer !== false);
   const [zhAnswerYear, setZhAnswerYear] = useState<number | null>(() => initialZhMemoryRef.current?.answerYear ?? null);
+  const [treeMode, setTreeMode] = useState(loadZhTreeMode);
+  const [treeExpanded, setTreeExpanded] = useState(true);
+  const [viewMessageId, setViewMessageId] = useState<string | null>(null);
+  const migratedTreeRef = useRef<Set<string>>(new Set());
   const [zhSearch, setZhSearch] = useState("");
   const shortViewport = useAdaptiveViewport().height < 500;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -246,6 +258,21 @@ export default function AITeacher() {
     // 只在没有选中会话时补默认，避免新建对话后旧会话把 activeId 覆盖回去。
     setActiveId(prev => prev || active.id);
   }, [active]);
+  useEffect(() => { setViewMessageId(null); }, [active?.id]);
+  useEffect(() => {
+    if (!isChineseScope) return;
+    saveZhTreeMode(treeMode);
+    if (treeMode && active?.id) void db.aiConversations.update(active.id, { treeMode: true });
+  }, [isChineseScope, treeMode, active?.id]);
+  // 开启树模式时，把旧线性对话按时间连成一条链，之后即可从任意消息分叉。
+  useEffect(() => {
+    if (!treeMode || !isChineseScope || !active?.id || migratedTreeRef.current.has(active.id)) return;
+    const roots = messages.filter(item => !item.parentId);
+    if (roots.length <= 1) { migratedTreeRef.current.add(active.id); return; }
+    void db.transaction('rw', db.aiMessages, async () => {
+      for (let i = 1; i < roots.length; i++) await db.aiMessages.update(roots[i].id, { parentId: roots[i - 1].id });
+    }).then(() => { migratedTreeRef.current.add(active.id); });
+  }, [treeMode, isChineseScope, active?.id, messages]);
   useEffect(() => {
     const pane = messageScrollRef.current;
     if (!pane) return;
@@ -465,6 +492,7 @@ export default function AITeacher() {
         topicSummary: zhDialogTypeLabel(zhDialogType),
       } : undefined);
     const now = Date.now();
+    const parentId = treeMode ? (effectiveViewId || undefined) : undefined;
     const userMessage: AiMessage = {
       id: crypto.randomUUID(),
       conversationId,
@@ -473,6 +501,7 @@ export default function AITeacher() {
       images,
       status: "complete",
       createdAt: now,
+      ...(parentId ? { parentId } : {}),
     };
     const assistant: AiMessage = {
       id: crypto.randomUUID(),
@@ -481,8 +510,11 @@ export default function AITeacher() {
       text: "",
       status: "pending",
       createdAt: now + 1,
+      ...(treeMode ? { parentId: userMessage.id } : {}),
     };
-    const prior = conversationId === active?.id ? messages : [];
+    const prior = treeMode
+      ? pathToMessage(effectiveViewId)
+      : (conversationId === active?.id ? messages : []);
     await db.transaction("rw", db.aiMessages, db.aiConversations, async () => {
       await db.aiMessages.bulkAdd([userMessage, assistant]);
       await db.aiConversations.update(conversationId, {
@@ -495,10 +527,12 @@ export default function AITeacher() {
         subject: zhOn ? "chinese" : subject,
         channel,
         ...(zhOn ? { kind: zhTopicKey ? "topic" : "free", ...(zhTopicKey ? { topicKey: zhTopicKey, topicSummary: zhTitle } : {}) } : {}),
+        ...(treeMode ? { treeMode: true } : {}),
         updatedAt: now,
       });
     });
     setActiveId(conversationId);
+    if (treeMode) setViewMessageId(assistant.id);
     setText("");
     setImages([]);
     clearPrefill();
@@ -584,6 +618,14 @@ export default function AITeacher() {
       </select>
     </>
   );
+  const treeToggle = isChineseScope ? <button
+    type="button"
+    data-testid="ai-tree-toggle"
+    aria-pressed={treeMode}
+    onClick={() => setTreeMode(value => !value)}
+    title="开启后对话内容像项目目录一样形成分支树，可从任意消息分出新支线"
+    className={`zh-ai-tree-toggle ${treeMode ? 'active' : ''}`}
+  >树形对话：{treeMode ? '开' : '关'}</button> : null;
   const tutoringControls = (
     <>
       {!scope && <SegmentedControl
@@ -645,6 +687,58 @@ export default function AITeacher() {
         scope === "math" ? "检查我的推导过程" : "帮我修改英语作文",
         "只给提示，先别公布答案",
       ];
+  const messageById = useMemo(() => new Map(messages.map(item => [item.id, item])), [messages]);
+  const childrenMap = useMemo(() => {
+    const map = new Map<string | null, AiMessage[]>();
+    for (const item of messages) {
+      const key = item.parentId || null;
+      const list = map.get(key) || [];
+      list.push(item);
+      map.set(key, list);
+    }
+    for (const list of map.values()) list.sort((a, b) => a.createdAt - b.createdAt);
+    return map;
+  }, [messages]);
+  const pathToMessage = (id: string | null): AiMessage[] => {
+    const path: AiMessage[] = [];
+    const seen = new Set<string>();
+    let cursor = id ? messageById.get(id) : undefined;
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      path.unshift(cursor);
+      cursor = cursor.parentId ? messageById.get(cursor.parentId) : undefined;
+    }
+    return path;
+  };
+  const effectiveViewId = treeMode
+    ? (viewMessageId && messageById.has(viewMessageId) ? viewMessageId : (messages.length ? messages[messages.length - 1].id : null))
+    : null;
+  const visibleMessages = treeMode && effectiveViewId ? pathToMessage(effectiveViewId) : messages;
+  const branchPoints = [...childrenMap.values()].filter(list => list.length > 1).length;
+  const forkTarget = treeMode && effectiveViewId ? messageById.get(effectiveViewId) : null;
+  const lastMessageId = messages.length ? messages[messages.length - 1].id : null;
+  const forkFrom = (id: string) => {
+    setViewMessageId(id);
+    const pane = messageScrollRef.current;
+    if (pane) requestAnimationFrame(() => { pane.scrollTop = 0; });
+  };
+  const renderTreeNode = (parentId: string | null, depth: number): ReactNode =>
+    (childrenMap.get(parentId) || []).map(node => {
+      const children = childrenMap.get(node.id) || [];
+      const selected = effectiveViewId === node.id;
+      const summary = node.text.replace(/\s+/g, " ").trim() || (node.status === "pending" ? "正在分析题目…" : "图片题目");
+      return <div key={node.id} className="zh-ai-tree-branch">
+        <div className={`zh-ai-tree-node ${selected ? 'active' : ''}`} style={{ paddingLeft: 6 + depth * 14 }}>
+          <button type="button" onClick={() => forkFrom(node.id)} title="切换到这条消息所在的分支">
+            <span className={`zh-ai-tree-role ${node.role === 'user' ? 'user' : 'ai'}`}>{node.role === 'user' ? '我' : '师'}</span>
+            <span className="zh-ai-tree-text">{summary.slice(0, 36)}</span>
+            {children.length > 1 && <span className="zh-ai-tree-count">{children.length} 分支</span>}
+          </button>
+          <button type="button" className="zh-ai-tree-fork" title="从这条消息分出新支线" aria-label={`从这条消息分叉：${summary.slice(0, 20)}`} onClick={() => forkFrom(node.id)}>⑂</button>
+        </div>
+        {children.length > 0 && renderTreeNode(node.id, depth + 1)}
+      </div>;
+    });
   const zhQueryLower = zhSearch.trim().toLowerCase();
   const matchesZh = (conversation: AiConversation) => !zhQueryLower
     || `${conversation.title} ${conversation.topicSummary || ''} ${conversation.kind === 'topic' ? '专题对话 专题' : '自由对话 自由'}`.toLowerCase().includes(zhQueryLower);
@@ -655,6 +749,7 @@ export default function AITeacher() {
         <span className="block truncate text-sm font-medium text-slate-800">{conversation.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
           <span className={`zh-ai-kind ${conversation.kind === 'topic' ? 'topic' : 'free'}`}>{conversation.kind === 'topic' ? '专题对话' : '自由对话'}</span>
+          {conversation.treeMode && <span className="zh-ai-kind tree">树形</span>}
           <span>{conversation.channel === "official" ? "官方" : "个人 API"}</span>
         </span>
       </button>
@@ -713,7 +808,9 @@ export default function AITeacher() {
             <div className="zh-ai-group-label">历史对话（{zhHistory.length}）</div>
             {zhHistory.length ? zhHistory.map((item) => renderZhItem(item, false)) : <p className="zh-ai-empty">{zhSearch ? '没有匹配的对话' : '还没有历史对话'}</p>}
           </div>
-          <div className="border-t border-slate-200 p-3 text-xs leading-5 text-slate-400">当前只保留一个进行中的会话；点「新建对话」后旧对话归档到历史，可随时点开查看或续聊。</div>
+          <div className="border-t border-slate-200 p-3 text-xs leading-5 text-slate-400">{treeMode
+            ? '树形模式已开启：点树节点或消息下的「⑂ 从此分叉」，可从任意一句开新支线；关闭开关即回到线性聊天，内容不会丢失。'
+            : '当前只保留一个进行中的会话；点「新建对话」后旧对话归档到历史，可随时点开查看或续聊。'}</div>
         </>) : (
           <>
         <div className="border-b border-slate-200 p-4">
@@ -788,6 +885,7 @@ export default function AITeacher() {
               </Button>
             ) : (
               <div className="ai-controls flex min-w-0 flex-wrap items-center gap-2">
+                {treeToggle}
                 {tutoringControls}
               </div>
             )}
@@ -811,6 +909,15 @@ export default function AITeacher() {
           className="ai-message-scroll @container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-6"
         >
           <div className="mx-auto max-w-[860px] space-y-6">
+            {treeMode && isChineseScope && messages.length > 0 && (
+              <section className="zh-ai-tree-panel" data-testid="ai-tree-panel">
+                <div className="zh-ai-tree-head">
+                  <span>对话树 · {messages.length} 条消息 · {branchPoints} 处分叉</span>
+                  <button type="button" onClick={() => setTreeExpanded(value => !value)}>{treeExpanded ? '收起树' : '展开树'}</button>
+                </div>
+                {treeExpanded && <div className="zh-ai-tree-body">{renderTreeNode(null, 0)}</div>}
+              </section>
+            )}
             <div className="flex justify-start" data-testid="ai-greeting">
               <div className="flex max-w-[94%] items-start gap-2.5 @min-[640px]:max-w-[82%]">
                 {isChineseScope && <span className="zh-ai-avatar" aria-hidden="true">师</span>}
@@ -836,33 +943,40 @@ export default function AITeacher() {
                 </div>
               </div>
             </div>
-            {messages.map((message) => (
+            {visibleMessages.map((message) => (
               <div
                 key={message.id}
                 className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div className="flex max-w-[94%] items-start gap-2.5 @min-[640px]:max-w-[82%]">
                   {isChineseScope && message.role === "assistant" && <span className="zh-ai-avatar" aria-hidden="true">师</span>}
-                  <div
-                    className={`min-w-0 rounded-2xl px-4 py-3 text-sm leading-7 @min-[640px]:px-5 @min-[640px]:py-4 ${message.role === "user" ? "bg-blue-600 text-white" : message.status === "error" ? "border border-rose-200 bg-rose-50 text-rose-700" : "border border-slate-200 bg-white text-slate-700 shadow-sm"}`}
-                  >
-                    {message.images?.length ? (
-                      <div className="mb-3 grid grid-cols-3 gap-2">
-                        {message.images.map((image, index) => (
-                          <img
-                            key={index}
-                            src={image}
-                            alt={`题目附件 ${index + 1}`}
-                            className="max-h-44 min-w-0 rounded-lg object-contain"
-                          />
-                        ))}
+                  <div className="min-w-0">
+                    <div
+                      className={`min-w-0 rounded-2xl px-4 py-3 text-sm leading-7 @min-[640px]:px-5 @min-[640px]:py-4 ${message.role === "user" ? "bg-blue-600 text-white" : message.status === "error" ? "border border-rose-200 bg-rose-50 text-rose-700" : "border border-slate-200 bg-white text-slate-700 shadow-sm"}`}
+                    >
+                      {message.images?.length ? (
+                        <div className="mb-3 grid grid-cols-3 gap-2">
+                          {message.images.map((image, index) => (
+                            <img
+                              key={index}
+                              src={image}
+                              alt={`题目附件 ${index + 1}`}
+                              className="max-h-44 min-w-0 rounded-lg object-contain"
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                      <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        {message.status === "pending"
+                          ? "正在分析题目…"
+                          : message.text}
                       </div>
-                    ) : null}
-                    <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                      {message.status === "pending"
-                        ? "正在分析题目…"
-                        : message.text}
                     </div>
+                    {treeMode && isChineseScope && (
+                      <div className="mt-1 flex justify-end">
+                        <button type="button" className="zh-ai-fork-msg" onClick={() => forkFrom(message.id)}>⑂ 从此分叉</button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -874,6 +988,12 @@ export default function AITeacher() {
           className="ai-composer shrink-0 border-t border-slate-200 bg-white px-3 py-3 sm:px-8"
         >
           <div className="mx-auto max-w-[860px]">
+            {treeMode && forkTarget && (
+              <div className="zh-ai-fork-bar" data-testid="ai-fork-bar">
+                <span>当前分支停在「{forkTarget.text.replace(/\s+/g, " ").trim().slice(0, 28) || "这条消息"}」，发送后从这里分出新支线</span>
+                {viewMessageId && <button type="button" onClick={() => setViewMessageId(null)}>回到最新</button>}
+              </div>
+            )}
             {images.length > 0 && (
               <div
                 className={`ai-composer-attachments flex gap-2 ${shortViewport ? "mb-2 overflow-x-auto pb-1 pt-2" : "mb-3 flex-wrap"}`}
@@ -983,6 +1103,7 @@ export default function AITeacher() {
               <h2 className="mb-2 text-sm font-semibold">会话</h2>
               <div className="flex min-w-0 flex-wrap gap-2">
                 {conversationControls}
+                {treeToggle}
               </div>
             </section>
             <section>

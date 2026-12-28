@@ -1,8 +1,15 @@
 import { db } from '../db/db'
 import type { Question, WrongQuestion, WrongReviewRating } from '../db/types'
 
-type ReviewItem = Omit<Question,'subject'> & { subject: WrongQuestion['subject'] }
+type ReviewItem = Omit<Question,'subject'> & { subject: WrongQuestion['subject']; origin?: WrongQuestion['origin'] }
 const DAY = 24 * 3600 * 1000
+
+/** 错题来源判定：有来源年份或历史真题标识归为真题练习，其余为平常随机练习。 */
+export const wrongOriginOf = (question: Pick<WrongQuestion, 'origin' | 'sourceYear' | 'sourceId'> & { source?: string }): 'exam' | 'practice' => {
+  if (question.origin === 'exam' || question.origin === 'practice') return question.origin
+  const isHistorical = Boolean(question.sourceYear) || question.source === 'historical' || /^(hist-|20\d{2}-)/.test(question.sourceId || '')
+  return isHistorical ? 'exam' : 'practice'
+}
 const GOOD_INTERVALS = [3, 7, 15, 30, 60, 90]
 const EASY_INTERVALS = [7, 15, 30, 60, 90, 120]
 
@@ -72,6 +79,7 @@ const questionRecord = (question: ReviewItem, wrongCount: number, lastWrongAnswe
   passage: question.passage,
   sourceYear: question.sourceYear,
   sourceQuestionNo: question.sourceQuestionNo,
+  origin: question.origin || wrongOriginOf(question),
   lastWrongAnswer,
   wrongCount,
   correctCount: 0,
@@ -106,6 +114,7 @@ export const recordWrongAnswer = async (question: ReviewItem, answer?: string): 
     passage: existing.passage || question.passage,
     sourceYear: existing.sourceYear || question.sourceYear,
     sourceQuestionNo: existing.sourceQuestionNo || question.sourceQuestionNo,
+    origin: existing.origin || wrongOriginOf(question),
     lastWrongAnswer: answer,
     wrongCount: existing.wrongCount + 1,
     mastery: clampMastery(getMasteryScore(existing) - 20),
