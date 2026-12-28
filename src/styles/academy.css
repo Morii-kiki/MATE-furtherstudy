@@ -49,6 +49,9 @@ body:has(.academy) { background: #fff; }
 .academy-title { flex:none; }
 .academy-title > span { display:block; font:700 clamp(11px,.78vw,15px)/1.1 'Segoe UI',sans-serif;letter-spacing:.025em; color:var(--lake); }
 .academy-title h1 { color:#122139; font-size:clamp(24px,2.1vw,44px); font-weight:750; letter-spacing:-.035em; line-height:1.2; margin: .36em 0 0; }
+.academy-title h1 a { display:inline-block; position:relative; }
+.academy-title h1 a[data-current] { color:var(--pine); }
+.academy-title h1 a[data-current]::after { content:""; position:absolute; height:3px; border-radius:5px; left:0; right:0; bottom:-10px; background:var(--lake); animation:academy-tab .32s ease-out }
 .academy-tabs,.academy-tools,.academy-tools>a,.academy-tabs a {display:flex;align-items:center;white-space:nowrap;}
 .academy-tabs { flex:1; justify-content:space-evenly; font-size:clamp(13px,1.01vw,19px); gap:12px; }
 .academy-tabs a {position:relative; gap:.42em; min-height:46px; padding:3px; }
@@ -131,7 +134,7 @@ html[data-ui-motion=route] .academy .app-route-surface[data-motion-state=enterin
 html[data-ui-motion=route]:has(.academy)::view-transition-old(app-page) {animation: academy-leave 160ms ease-in-out both}
 @keyframes academy-enter { from { opacity:.16; transform:translateX(var(--academy-slide,60px)) scale(.925) } to {opacity:1; transform:none} }
 @keyframes academy-leave { to {opacity:0;transform:translateY(calc(-1.5 * var(--route-motion-offset,12px)))} }
-.academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
+.academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-title h1 a[data-current]::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
 @media(max-width:1280px){
  .academy-bar {gap:14px}.academy-tools{gap:9px}.academy-tabs{gap:6px}.academy-title h1 {font-size:24px}
  .academy-tools>a.academy-login{padding:.43em 1em}
@@ -203,7 +206,7 @@ html[data-ui-motion=route]:has(.academy)::view-transition-old(app-page) {animati
 .academy-form-page .academy-scene {background-size:cover;background-position:74% center;border-radius:0}
 body:has(.academy) .ui-dialog-panel {--color-blue-600:#245476;--color-blue-700:#183e5a;--color-blue-50:#e8f2f5;}
 body:has(.academy[data-reduced=false]) .ui-dialog-panel {animation:academy-enter .28s cubic-bezier(.2,.76,.24,1)}
-.academy[data-reduced=true] .academy-login-drawer[open],.academy[data-reduced=true] .academy-tabs a::after { animation:none }
+.academy[data-reduced=true] :is(.academy-login-drawer[open],.academy-tabs a::after,.academy-title h1 a[data-current]::after) { animation:none }
 @media(max-width:730px){
   .academy-form-page{grid-template-columns:1fr}
   .academy-form-page .academy-scene{min-height:150px}

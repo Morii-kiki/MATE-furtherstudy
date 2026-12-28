@@ -1,5 +1,5 @@
 import Login from '../pages/Login'
-import { Link, useLocation, useNavigationType } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { db } from '../db/db'
@@ -293,6 +293,22 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
 
 
   const onTab = loc.pathname === '/dictation' ? '/vocabulary' : loc.pathname.startsWith('/lessons/') || loc.pathname === '/study' ? '/lessons' : loc.pathname
+  const backParams = new URLSearchParams()
+  backParams.set('subject', 'english')
+  const dictationSearch = new URLSearchParams(loc.search)
+  for (const key of ['scope', 'suffix']) {
+    const value = dictationSearch.get(key)
+    if (value) backParams.set(key, value)
+  }
+  const dictationBackHref = `/vocabulary?${backParams.toString()}`
+  const lessonBackHref = course ? `/lessons?subject=${course}` : '/lessons'
+  const navigate = useNavigate()
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate('/')
+  }
+  const titleUnderlined = loc.pathname === '/study' && !!course
   return <div className={'app-shell academy' + (drawerOpen ? ' nav-open' : '')} data-layout={mobile ? 'compact' : 'wide'} data-reduced={reduced}>
     <button type="button" className="mobile-nav-backdrop" aria-label="关闭侧栏" inert={!drawerOpen} onClick={() => setMenuOpen(false)} />
     <aside ref={sidebarRef} id="app-sidebar" className="app-sidebar academy-side" role={drawerOpen ? 'dialog' : undefined} aria-label="学习导航" aria-modal={drawerOpen || undefined} inert={mobile && !drawerOpen}>
@@ -311,9 +327,12 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
     <div className="academy-column" inert={drawerOpen}>
       <header className="academy-bar">
         {mobile && <button ref={menuButtonRef} aria-label="打开导航" aria-controls="app-sidebar" aria-expanded={drawerOpen} onClick={()=>setMenuOpen(true)}><NavIcon name="menu" /></button>}
-        <div className="academy-title"><span>{caption}</span><h1>{course ? <Link to={studyUrl(course)}>{title}</Link> : title}</h1></div>
+        {loc.pathname === '/dictation' && <Link to={dictationBackHref} className="academy-back-link" aria-label="返回单词表" title="返回单词表"><span aria-hidden="true">←</span>返回单词表</Link>}
+        {loc.pathname.startsWith('/lessons/') && <Link to={lessonBackHref} className="academy-back-link" aria-label="返回全部课程" title="返回全部课程"><span aria-hidden="true">←</span>全部课程</Link>}
+        {loc.pathname === '/wrongbook' && <button type="button" className="academy-back-link" aria-label="返回上一页" title="返回上一页" onClick={goBack}><span aria-hidden="true">←</span>返回</button>}
+        <div className="academy-title"><span>{caption}</span><h1>{course ? <Link to={studyUrl(course)} data-current={titleUnderlined ? 'true' : undefined} aria-current={titleUnderlined ? 'page' : undefined}>{title}</Link> : title}</h1></div>
         {course ? <nav aria-label="学科功能" className="academy-tabs">{TABS.map(([path,icon,label])=>
-          <Link key={path} to={path+'?subject='+course} aria-current={onTab===path ? 'page' : undefined}><NavIcon name={icon}/>{label}</Link>)}</nav> :
+          <Link key={path} to={path+'?subject='+course} aria-current={!titleUnderlined && onTab===path ? 'page' : undefined}><NavIcon name={icon}/>{label}</Link>)}</nav> :
           SECTIONS[current] && <nav aria-label="页面分区" className="academy-tabs">{SECTIONS[current].map(([id,label],idx)=>
             <Link key={id} to={current+(id?'#'+id:'')} aria-current={(loc.hash ? loc.hash==='#'+id : idx===0) ? 'location' : undefined}>{label}</Link>)}</nav>}
         <div className="academy-tools">
