@@ -173,7 +173,7 @@ export type LessonReviewStage = 0 | 1 | 2 | 3
 export interface LessonProgress {
   lessonId: string
   contentVersion: string
-  subject: Subject
+  subject: Course
   status: LessonStatus
   currentSceneId?: string
   completedExerciseIds: string[]

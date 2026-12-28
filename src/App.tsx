@@ -17,7 +17,7 @@ function CoursePage({section, children}:{section:string;children:ReactNode}) {
   const loc=useLocation()
   const course=routeCourse(loc.pathname,loc.search)
   if(!course) return <HomePortal />
-  if(course==='chinese' && section!=='study' && section!=='ai-teacher' || course==='math' && section==='vocabulary')
+  if(course==='chinese' && section!=='study' && section!=='ai-teacher' && section!=='lessons' || course==='math' && section==='vocabulary')
     return <Companion key={section+course} section={section} subject={course}/>
   return <div key={course} className="academy-route">{children}</div>
 }

@@ -1,4 +1,4 @@
-import { nextLessonFor } from '../utils/studyGuide'
+import { selectedCourse } from '../utils/courses'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useParams, useLocation } from 'react-router-dom'
@@ -10,7 +10,7 @@ import '../components/lesson/lessons.css'
 import { LESSON_UNITS, getLessonUnit, type LessonQuestion, type LessonUnit } from '../data/lessonUnits'
 import { getLessonVideo } from '../data/lessonVideos'
 import { db } from '../db/db'
-import type { LessonAttempt, LessonProgress, Subject } from '../db/types'
+import type { Course, LessonAttempt, LessonProgress } from '../db/types'
 import { getSyncStatus, isLoggedIn, SYNC_CHANGED_EVENT } from '../utils/sync'
 import { beginNextIndependentRound, finalizeIndependentRound, recordLessonAttempt, recordLessonReview, saveLessonProgress } from '../utils/lessonProgress'
 import { useAppStore } from '../store/appStore'
@@ -26,7 +26,11 @@ const SCENE_DURATION = 6500
 // Teaching diagrams do not need a full-page React render on every 120 Hz frame.
 // Elapsed time still determines playback, so frame limiting does not change speed.
 const PLAYBACK_FRAME_INTERVAL = 1000 / 30
-const SUBJECT_LABEL: Record<Subject, string> = { math: '高等数学', english: '英语' }
+const SUBJECT_LABEL: Record<Course, string> = { math: '高等数学', english: '英语', chinese: '语文' }
+const SUBJECT_BADGE: Record<Course, string> = { math: 'bg-blue-50 text-blue-700', english: 'bg-emerald-50 text-emerald-700', chinese: 'bg-amber-50 text-amber-800' }
+const SUBJECT_EYEBROW: Record<Course, string> = { math: 'text-blue-600', english: 'text-blue-600', chinese: 'text-amber-700' }
+const HERO_TEXT: Record<Course, string> = { math: 'text-blue-700', english: 'text-blue-700', chinese: 'text-amber-800' }
+const HERO_BORDER: Record<Course, string> = { math: 'border-blue-200 bg-linear-to-r from-blue-50 to-white', english: 'border-blue-200 bg-linear-to-r from-blue-50 to-white', chinese: 'border-amber-200 bg-linear-to-r from-amber-50 to-white' }
 const formatDate = (value: number) => new Date(value).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
 const firstAttempt = (attempts: LessonAttempt[], exerciseId: string, kind: AnswerKind, round?: number) => attempts.filter((attempt) => attempt.exerciseId === exerciseId && attempt.kind === kind && attempt.contentVersion === 'lesson-content-v1' && (round === undefined || (attempt.round ?? 1) === round)).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0]
 
@@ -51,22 +55,21 @@ function statusLabel(progress?: LessonProgress) {
 }
 
 function CourseCard({ lesson, progress }: { lesson: LessonUnit; progress?: LessonProgress }) {
-  const color = lesson.subject === 'math' ? 'blue' : 'emerald'
   const video = getLessonVideo(lesson.id)
   const isDue = progress?.status === 'awaiting-review' && !!progress.nextReviewAt && progress.nextReviewAt <= Date.now()
   return <Link to={`/lessons/${lesson.id}`} className="group lesson-course-card">
     {video ? <div className="lesson-video-course-cover"><img src={video.poster} alt="" loading="lazy" decoding="async" /><span>中文配音 · 视频讲解</span></div> : <LessonArtwork kind={lesson.scenes[0].visual.kind} />}
     <div className="lesson-card-body">
-    <div className="flex items-start justify-between gap-3"><span className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${color === 'blue' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}`}>{SUBJECT_LABEL[lesson.subject]}</span><span className={`rounded-lg px-2.5 py-1 text-xs ${isDue ? 'bg-amber-100 font-semibold text-amber-800' : 'bg-slate-100 text-slate-500'}`}>{statusLabel(progress)}</span></div>
+    <div className="flex items-start justify-between gap-3"><span className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${SUBJECT_BADGE[lesson.subject]}`}>{SUBJECT_LABEL[lesson.subject]}</span><span className={`rounded-lg px-2.5 py-1 text-xs ${isDue ? 'bg-amber-100 font-semibold text-amber-800' : 'bg-slate-100 text-slate-500'}`}>{statusLabel(progress)}</span></div>
     <h3 className="mt-5 text-lg font-bold leading-7 text-slate-950">{lesson.title}</h3><p className="mt-1 text-sm text-slate-500">{lesson.subtitle}</p>
     <p className="mt-4 text-sm leading-6 text-slate-700">{lesson.objective}</p>
-    <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500"><span>约 {lesson.estimatedMinutes} 分钟 · {video ? '中文配音视频' : `${lesson.scenes.length} 段演示`} · 3 道小练</span><span className="shrink-0 font-semibold text-blue-600 group-hover:text-blue-700">{progress ? '继续学习 →' : '开始讲课 →'}</span></div>
+    <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500"><span>约 {lesson.estimatedMinutes} 分钟 · {video ? '中文配音视频' : `${lesson.scenes.length} 段演示`} · ${lesson.scenes.filter((scene) => scene.checkpoint).length} 道小练</span><span className="shrink-0 font-semibold text-blue-600 group-hover:text-blue-700">{progress ? '继续学习 →' : '开始讲课 →'}</span></div>
     </div>
   </Link>
 }
 
 export function LessonsHome() {
-  const subject = new URLSearchParams(useLocation().search).get('subject') === 'math' ? 'math' : 'english'
+  const subject = selectedCourse(useLocation().search) || 'english'
   const settings = useAppStore((state) => state.settings)
   const category = parseVolunteerGoal(settings.volunteerGoalV1).category
   const outsideMathTrack = !!category && !isMathTrackCategory(category)
@@ -74,10 +77,16 @@ export function LessonsHome() {
   const progress = useMemo(() => new Map(rows.map((row) => [row.lessonId, row])), [rows])
   const math = LESSON_UNITS.filter((lesson) => lesson.subject === 'math')
   const english = LESSON_UNITS.filter((lesson) => lesson.subject === 'english')
-  const availableLessons = subject==='math' ? math : english
+  const chinese = LESSON_UNITS.filter((lesson) => lesson.subject === 'chinese')
+  const availableLessons = subject==='math' ? math : subject==='chinese' ? chinese : english
   const due = rows.filter((row) => availableLessons.some((lesson) => lesson.id === row.lessonId) && (row.status === 'awaiting-review' || row.status === 'needs-practice' && !!row.independentPassedAt) && !!row.nextReviewAt && row.nextReviewAt <= Date.now())
-  const next = nextLessonFor(rows, !outsideMathTrack)
-  const nextLesson = availableLessons.find(lesson=>due.some(p=>p.lessonId===lesson.id)) ?? availableLessons.find(lesson=>lesson.id===next.lesson.id) ?? availableLessons.find(lesson=>!progress.has(lesson.id)) ?? availableLessons[0]
+  const nextLesson = availableLessons.find((lesson) => due.some((row) => row.lessonId === lesson.id))
+    ?? availableLessons.find((lesson) => {
+      const row = progress.get(lesson.id)
+      return row?.status === 'in-progress' || (row?.status === 'needs-practice' && !row.independentPassedAt)
+    })
+    ?? availableLessons.find((lesson) => !progress.has(lesson.id))
+    ?? availableLessons[0]
   const nextProgress = progress.get(nextLesson.id)
   const nextAction=!isLoggedIn()?'预览讲解': nextProgress ? '继续学习':'开始学习'
   return <div className="lesson-home mx-auto max-w-6xl space-y-6 px-4 py-5 sm:px-8 sm:py-8">
@@ -86,23 +95,24 @@ export function LessonsHome() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-950">跟着学</h1>
 
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-linear-to-r from-blue-50 to-white p-5 sm:p-6">
+      <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 sm:p-6 ${HERO_BORDER[nextLesson.subject]}`}>
         <div className="min-w-0 flex-1 basis-64">
-          <p className="text-xs font-semibold text-blue-700">{SUBJECT_LABEL[nextLesson.subject]} · {statusLabel(nextProgress)} · 约 {nextLesson.estimatedMinutes} 分钟</p>
+          <p className={`text-xs font-semibold ${HERO_TEXT[nextLesson.subject]}`}>{SUBJECT_LABEL[nextLesson.subject]} · {statusLabel(nextProgress)} · 约 {nextLesson.estimatedMinutes} 分钟</p>
           <h2 className="mt-2 text-lg font-bold text-slate-950 sm:text-xl">{nextLesson.title}</h2>
           <p className="mt-1 text-sm leading-6 text-slate-600">{nextLesson.objective}</p>
         </div>
         <Link className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700" to={`/lessons/${nextLesson.id}`}>{nextAction} →</Link>
       </div>
-      {(!isLoggedIn() || !category) && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-6 text-slate-600">
+      {(!isLoggedIn() || (subject==='math' && !category)) && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-6 text-slate-600">
         {!isLoggedIn() && <span>访客可看讲解，<Link className="font-medium text-blue-700" to="/login">登录</Link>后可答题并同步进度。</span>}
-        {!category && <Link className="text-blue-700" to="/volunteer-goal">确认是否考高数 →</Link>}
+        {subject==='math' && !category && <Link className="text-blue-700" to="/volunteer-goal">确认是否考高数 →</Link>}
       </div>}
     </header>
     {outsideMathTrack && subject==='math' && <p>你的升学类别不要求高数。<Link to="/study?subject=chinese">进入语文 →</Link></p>}
     {due.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4"><div><div className="font-semibold text-amber-900">今天有 {due.length} 节课到了复测时间</div><p className="mt-1 text-sm text-amber-800">用没做过的新题检查几天后是否仍会，不重复播放就算掌握。</p></div><Link to={`/lessons/${due[0].lessonId}`} className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white">进入复测 →</Link></div>}
-    {subject==='math' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-blue-600">MATH</div><h2 className="mt-1 text-xl font-bold text-slate-950">高数 · 看见概念怎么变化</h2></div><span className="text-xs text-slate-400">2 节课</span></div><div className="grid gap-4 md:grid-cols-2">{math.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div><p className="mt-3 text-xs leading-5 text-slate-500">学习导数前，建议先掌握函数和极限。</p></section>}
-    {subject==='english' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-emerald-600">ENGLISH</div><h2 className="mt-1 text-xl font-bold text-slate-950">英语 · 先抓主干，再找证据</h2></div><span className="text-xs text-slate-400">2 节课</span></div><div className="grid gap-4 md:grid-cols-2">{english.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div></section>}
+    {subject==='math' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-blue-600">MATH</div><h2 className="mt-1 text-xl font-bold text-slate-950">高数 · 看见概念怎么变化</h2></div><span className="text-xs text-slate-400">{math.length} 节课</span></div><div className="grid gap-4 md:grid-cols-2">{math.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div><p className="mt-3 text-xs leading-5 text-slate-500">学习导数前，建议先掌握函数和极限。</p></section>}
+    {subject==='english' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-emerald-600">ENGLISH</div><h2 className="mt-1 text-xl font-bold text-slate-950">英语 · 先抓主干，再找证据</h2></div><span className="text-xs text-slate-400">{english.length} 节课</span></div><div className="grid gap-4 md:grid-cols-2">{english.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div></section>}
+    {subject==='chinese' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-amber-700">CHINESE</div><h2 className="mt-1 text-xl font-bold text-slate-950">语文 · 先读懂字词，再读懂文章</h2></div><span className="text-xs text-slate-400">{chinese.length} 节课</span></div><div className="grid gap-4 md:grid-cols-2">{chinese.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div><p className="mt-3 text-xs leading-5 text-slate-500">先掌握实词、代词和虚词，再读特殊句式与古今异义。</p></section>}
 
   </div>
 }
@@ -347,7 +357,7 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
   const canReview = !!saved?.independentPassedAt && !!saved.nextReviewAt && saved.nextReviewAt <= Date.now() && (saved.status === 'awaiting-review' || saved.status === 'needs-practice')
   return <div className="lesson-player mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
     <div className="flex justify-end text-xs"><span className={`${sync.phase === 'saved' ? 'text-emerald-700' : sync.phase === 'conflict' || sync.phase === 'error' ? 'text-rose-700' : 'text-amber-700'}`}>{sync.message}</span></div>
-    <header><div className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">{SUBJECT_LABEL[lesson.subject]} · {lesson.subtitle}</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{lesson.title}</h1><p className="mt-2 text-sm leading-6 text-slate-600">本课目标：{lesson.objective}</p><div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500"><span className="rounded-md bg-slate-100 px-2 py-1">约 {lesson.estimatedMinutes} 分钟</span>{lesson.prerequisites.map((prerequisite) => <span key={prerequisite} className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">先会：{prerequisite}</span>)}</div></header>
+    <header><div className={`text-xs font-semibold uppercase tracking-[0.16em] ${SUBJECT_EYEBROW[lesson.subject]}`}>{SUBJECT_LABEL[lesson.subject]} · {lesson.subtitle}</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{lesson.title}</h1><p className="mt-2 text-sm leading-6 text-slate-600">本课目标：{lesson.objective}</p><div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500"><span className="rounded-md bg-slate-100 px-2 py-1">约 {lesson.estimatedMinutes} 分钟</span>{lesson.prerequisites.map((prerequisite) => <span key={prerequisite} className={`rounded-md px-2 py-1 ${lesson.subject === 'chinese' ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-700'}`}>先会：{prerequisite}</span>)}</div></header>
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
       <div ref={contentRef} className="lesson-content min-w-0 space-y-5" data-motion-state="idle" data-phase={phase} aria-busy={viewBusy}>
         {phase === 'scenes' && <>

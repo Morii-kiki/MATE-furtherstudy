@@ -1,3 +1,7 @@
+import type { Course } from '../db/types'
+import type { LessonVisualKind } from '../components/lesson/SceneVisual'
+import { CHINESE_LESSON_UNITS } from './chineseLessonUnits.ts'
+
 /**
  * 四节讲课样板的审核内容。题干与英文短文均为项目自编。
  * 场景只描述可重复的视觉状态；播放器不得把这里的文本当成可执行脚本。
@@ -16,7 +20,7 @@ export interface LessonScene {
   title: string
   narration: string
   visual: {
-    kind: 'domain' | 'derivative' | 'syntax' | 'reading'
+    kind: LessonVisualKind
     step: number
   }
   checkpoint?: LessonQuestion
@@ -24,7 +28,7 @@ export interface LessonScene {
 
 export interface LessonUnit {
   id: string
-  subject: 'math' | 'english'
+  subject: Course
   title: string
   subtitle: string
   objective: string
@@ -832,6 +836,7 @@ export const LESSON_UNITS: LessonUnit[] = [
       },
     ],
   },
+  ...CHINESE_LESSON_UNITS,
 ]
 
 export function getLessonUnit(id: string): LessonUnit | undefined {
