@@ -146,11 +146,16 @@ export type NavMemory = {
   navCollapsed: boolean
   /** 题号导航显隐：隐藏后题号区不占位，答题区更宽 */
   navHidden: boolean
+  /** 整个答题工作台收起：原卷 PDF 撑满全屏，右上角保留展开入口 */
+  panelCollapsed: boolean
+  /** 题目铺满全屏：默认左右各半，开启后隐藏原卷、答题区占满 100% */
+  fullWidth: boolean
 }
 export const defaultNavMemory = (): NavMemory => ({
   level: 'list', year: null, mode: 'practice', scope: 'total', section: 'single',
   index: 0, scrollTop: 0, showPaperPdf: false,
   navPosition: 'right', navCollapsed: false, navHidden: false,
+  panelCollapsed: false, fullWidth: false,
 })
 
 const readJson = <T>(key: string): T | null => {
@@ -183,6 +188,8 @@ export function loadNavMemory(): NavMemory {
     navPosition: saved.navPosition === 'left' ? 'left' : 'right',
     navCollapsed: Boolean(saved.navCollapsed),
     navHidden: Boolean(saved.navHidden),
+    panelCollapsed: Boolean(saved.panelCollapsed),
+    fullWidth: Boolean(saved.fullWidth),
   }
 }
 export function saveNavMemory(patch: Partial<NavMemory>) {
@@ -222,9 +229,15 @@ export function saveDraft(draft: ExamDraft) { writeJson(draftKey(draft.year), dr
 export function clearDraft(year: number) {
   try { localStorage.removeItem(draftKey(year)) } catch { /* storage unavailable */ }
 }
+/** 旧 40 分制记录（总分为 40 而当前卷面为 150）不再展示，首次读取时从本机清理。 */
+const isLegacy40Record = (item: ExamRecord) =>
+  item.total <= 40 && paperFullScore(item.year) > 40
 export function loadRecords(): ExamRecord[] {
   const saved = readJson<ExamRecord[]>(RECORDS_KEY)
-  return Array.isArray(saved) ? saved.sort((a, b) => b.submittedAt - a.submittedAt) : []
+  if (!Array.isArray(saved)) return []
+  const cleaned = saved.filter(item => !isLegacy40Record(item)).sort((a, b) => b.submittedAt - a.submittedAt)
+  if (cleaned.length !== saved.length) writeJson(RECORDS_KEY, cleaned)
+  return cleaned
 }
 export function addRecord(record: ExamRecord) {
   writeJson(RECORDS_KEY, [record, ...loadRecords()].slice(0, 100))
