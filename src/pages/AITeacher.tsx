@@ -48,6 +48,28 @@ const ZH_DIALOG_TYPES = [
 ] as const;
 type ZhDialogType = (typeof ZH_DIALOG_TYPES)[number]["key"];
 const zhDialogTypeLabel = (key: string) => ZH_DIALOG_TYPES.find(item => item.key === key)?.label || "自由提问";
+/** 每种对话开场由 AI 老师先打招呼，内容与对话类型一一对应。 */
+const ZH_GREETINGS: Record<ZhDialogType, string> = {
+  free: "你好，有什么想要问的吗？可以把诗句、文言句或作文题目发给我，也可以上传题目图片。",
+  choice: "你好，选择题我们一步步来。把题目或选项发给我，我会带你逐项排除、定位原文依据，先给思路再核对答案。",
+  poem: "你好，我们一起读诗歌。把诗句或整首作品发给我，我从意象、情感、表现手法和鉴赏角度带你分析。",
+  reading: "你好，现代文阅读按主旨、结构和词句赏析一步步拆。把文章片段或题目发给我吧。",
+  classical: "你好，文言文里实词、虚词、句式或翻译拿不准，直接把原句发给我，我会逐字讲清并标出采分点。",
+  language: "你好，成语、病句、语病与语言衔接都可以问我。把原句发来，我先帮你找问题在哪。",
+  fill: "你好，填空和简答题我会帮你归纳要点、规范表述。把题目或你的作答发给我吧。",
+  essay: "你好，作文我们先从立意、结构和素材聊起。把题目或草稿发给我，我帮你一起打磨。",
+};
+const ZH_QUICK_PROMPTS: Record<ZhDialogType, string[]> = {
+  free: ["这句古文怎么断句？", "解释这个文言实词和用法", "翻译这句话并标出采分点", "分析表现手法与作文立意", "只给提示，先别公布答案"],
+  choice: ["帮我逐项排除这道选择题", "这题的原文依据在哪里？", "这个选项错在什么地方？", "只给提示，先别公布答案"],
+  poem: ["分析这首诗的意象和情感", "这首用了什么表现手法？", "帮我赏析这句诗", "只给提示，先别公布答案"],
+  reading: ["这段文章的主旨是什么？", "分析这一段的结构作用", "赏析这句话的表达效果", "只给提示，先别公布答案"],
+  classical: ["这句古文怎么断句？", "解释这个文言实词和用法", "翻译这句话并标出采分点", "这个虚词有哪几种用法？"],
+  language: ["这个成语用得对吗？", "帮我修改这个病句", "这几句怎么衔接最自然？", "只给提示，先别公布答案"],
+  fill: ["帮我归纳这道题的答题要点", "这句话怎么填更规范？", "对照我的答案指出遗漏", "只给提示，先别公布答案"],
+  essay: ["帮我看看这个作文立意", "给我一个清晰的写作提纲", "这段论证怎么修改更好？", "给我几个可用素材"],
+};
+const DEFAULT_GREETING = "你好，有什么想要问的吗？输入问题，或上传题目和解题过程。";
 const ZH_DIALOG_TYPE_KEY = "mate-zh-ai-dialog-type-v1";
 const loadZhDialogType = (): ZhDialogType => {
   try {
@@ -218,11 +240,11 @@ export default function AITeacher() {
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (active) {
-      setSubject(active.subject);
-      setChannel(active.channel);
-      setActiveId(active.id);
-    }
+    if (!active) return;
+    setSubject(active.subject);
+    setChannel(active.channel);
+    // 只在没有选中会话时补默认，避免新建对话后旧会话把 activeId 覆盖回去。
+    setActiveId(prev => prev || active.id);
   }, [active]);
   useEffect(() => {
     const pane = messageScrollRef.current;
@@ -485,7 +507,7 @@ export default function AITeacher() {
     const zhContext: AiMessage[] = [];
     if (zhOn) {
       const parts: string[] = [];
-      const typeInfo = ZH_DIALOG_TYPES.find(item => item.key === zhDialogType);
+      const typeInfo = ZH_DIALOG_TYPES.find(item => item.key === effectiveZhDialogType);
       if (typeInfo && typeInfo.key !== "free")
         parts.push(`【本次辅导类型：${typeInfo.label}】请围绕「${typeInfo.hint}」引导学生，先给思路与提示，明确要求完整解答时再给完整过程。`);
       if (answerContext) parts.push(answerContext);
@@ -601,7 +623,28 @@ export default function AITeacher() {
       )}
     </>
   );
-  const chineseMode = (scope || subject) === "chinese";
+  /** 当前会话自身的对话类型优先，保证续聊旧对话时开场问候与快捷提问不变。 */
+  const activeZhDialogType = (() => {
+    const key = active?.topicKey?.startsWith("dialog-type:")
+      ? active.topicKey.slice("dialog-type:".length)
+      : null;
+    return key && ZH_DIALOG_TYPES.some(item => item.key === key) ? key as ZhDialogType : null;
+  })();
+  const effectiveZhDialogType = activeZhDialogType || zhDialogType;
+  const greeting = isChineseScope
+    ? activeZhDialogType
+      ? ZH_GREETINGS[activeZhDialogType]
+      : active?.kind === "topic"
+        ? `你好，我们一起来看「${active.topicSummary || "这一专题"}」。把你的问题或想法发给我吧。`
+        : ZH_GREETINGS[zhDialogType]
+    : DEFAULT_GREETING;
+  const quickPrompts = isChineseScope
+    ? ZH_QUICK_PROMPTS[effectiveZhDialogType]
+    : [
+        scope === "english" ? "帮我分析这个长句" : "分析这道题的考点",
+        scope === "math" ? "检查我的推导过程" : "帮我修改英语作文",
+        "只给提示，先别公布答案",
+      ];
   const zhQueryLower = zhSearch.trim().toLowerCase();
   const matchesZh = (conversation: AiConversation) => !zhQueryLower
     || `${conversation.title} ${conversation.topicSummary || ''} ${conversation.kind === 'topic' ? '专题对话 专题' : '自由对话 自由'}`.toLowerCase().includes(zhQueryLower);
@@ -768,63 +811,58 @@ export default function AITeacher() {
           className="ai-message-scroll @container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-6"
         >
           <div className="mx-auto max-w-[860px] space-y-6">
-            {messages.length === 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 @min-[640px]:p-8">
-                <h2 className="mt-2 text-xl font-bold text-slate-950 @min-[640px]:text-2xl">
-                  {chineseMode ? "哪一段读不懂？" : "这道题哪里没看懂？"}
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-slate-500">
-                  {chineseMode ? "输入诗句、文言句或作文题目，也可以上传原文与作答。" : "输入问题，或上传题目和解题过程。"}
-                </p>
-                <div className="mt-5 grid gap-3 @min-[640px]:grid-cols-3">
-                  {(chineseMode
-                    ? [
-                        "这句古文怎么断句？",
-                        "解释这个文言实词和用法",
-                        "翻译这句话并标出采分点",
-                        "分析表现手法与作文立意",
-                        "只给提示，先别公布答案",
-                      ]
-                    : [
-                        scope==='english'?'帮我分析这个长句':'分析这道题的考点',
-                        scope==='math'?'检查我的推导过程':'帮我修改英语作文',
-                        "只给提示，先别公布答案",
-                      ]).map((prompt) => (
-                    <button
-                      key={prompt}
-                      onClick={() => setText(prompt)}
-                      className="min-h-11 rounded-xl border border-slate-200 p-3 text-left text-sm text-slate-600 hover:border-blue-300 hover:bg-blue-50"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
+            <div className="flex justify-start" data-testid="ai-greeting">
+              <div className="flex max-w-[94%] items-start gap-2.5 @min-[640px]:max-w-[82%]">
+                {isChineseScope && <span className="zh-ai-avatar" aria-hidden="true">师</span>}
+                <div className="min-w-0">
+                  <div className="mb-1 text-[11px] font-semibold text-slate-400">AI 老师</div>
+                  <div className="whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3 text-sm leading-7 text-slate-700 shadow-sm [overflow-wrap:anywhere] @min-[640px]:px-5 @min-[640px]:py-4">
+                    {greeting}
+                  </div>
+                  {messages.length === 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {quickPrompts.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => setText(prompt)}
+                          className="zh-ai-prompt-chip"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
+            </div>
             {messages.map((message) => (
               <div
                 key={message.id}
                 className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
               >
-                <div
-                  className={`min-w-0 max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-7 @min-[640px]:max-w-[82%] @min-[640px]:px-5 @min-[640px]:py-4 ${message.role === "user" ? "bg-blue-600 text-white" : message.status === "error" ? "border border-rose-200 bg-rose-50 text-rose-700" : "border border-slate-200 bg-white text-slate-700 shadow-sm"}`}
-                >
-                  {message.images?.length ? (
-                    <div className="mb-3 grid grid-cols-3 gap-2">
-                      {message.images.map((image, index) => (
-                        <img
-                          key={index}
-                          src={image}
-                          alt={`题目附件 ${index + 1}`}
-                          className="max-h-44 min-w-0 rounded-lg object-contain"
-                        />
-                      ))}
+                <div className="flex max-w-[94%] items-start gap-2.5 @min-[640px]:max-w-[82%]">
+                  {isChineseScope && message.role === "assistant" && <span className="zh-ai-avatar" aria-hidden="true">师</span>}
+                  <div
+                    className={`min-w-0 rounded-2xl px-4 py-3 text-sm leading-7 @min-[640px]:px-5 @min-[640px]:py-4 ${message.role === "user" ? "bg-blue-600 text-white" : message.status === "error" ? "border border-rose-200 bg-rose-50 text-rose-700" : "border border-slate-200 bg-white text-slate-700 shadow-sm"}`}
+                  >
+                    {message.images?.length ? (
+                      <div className="mb-3 grid grid-cols-3 gap-2">
+                        {message.images.map((image, index) => (
+                          <img
+                            key={index}
+                            src={image}
+                            alt={`题目附件 ${index + 1}`}
+                            className="max-h-44 min-w-0 rounded-lg object-contain"
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {message.status === "pending"
+                        ? "正在分析题目…"
+                        : message.text}
                     </div>
-                  ) : null}
-                  <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {message.status === "pending"
-                      ? "正在分析题目…"
-                      : message.text}
                   </div>
                 </div>
               </div>

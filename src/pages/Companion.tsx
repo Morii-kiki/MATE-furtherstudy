@@ -296,9 +296,18 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
   const [selectedYear, setSelectedYear] = useState<number>(() => nav.year ?? papers[0]?.year ?? 2025)
   const [modeFilter, setModeFilter] = useState<'all' | ExamMode>('all')
   const [showUnfinished, setShowUnfinished] = useState(false)
+  const [pdfStates, setPdfStates] = useState<Record<number, PdfState>>({})
   const selected = paperOf(selectedYear)
   const unfinished = loadUnfinishedDrafts()
   const records = loadRecords()
+  useEffect(() => {
+    let active = true
+    setPdfStates(Object.fromEntries(papers.map(paper => [paper.year, 'checking' as PdfState])))
+    for (const paper of papers) void probePdf(paper.paperUrl).then(ready => {
+      if (active) setPdfStates(prev => ({ ...prev, [paper.year]: ready ? 'ready' : 'missing' }))
+    })
+    return () => { active = false }
+  }, [])
   const filtered = modeFilter === 'all' ? unfinished : unfinished.filter(draft => draft.mode === modeFilter)
   const resume = filtered[0] || null
   const answeredOf = (draft: ExamDraft) => Object.keys(draft.answers).filter(no => Boolean(draft.answers[Number(no)]?.trim())).length
@@ -361,13 +370,29 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
             <span className="text-xs text-slate-400">{papers.length} 套</span>
           </div>
           {papers.length ? <div className="grid gap-3 sm:grid-cols-2">
-            {papers.map(paper => <button type="button" key={paper.paperId} aria-pressed={selectedYear === paper.year}
+            {papers.map(paper => {
+            const draft = loadDraft(paper.year)
+            const yearRecords = records.filter(item => item.year === paper.year)
+            const badge = draft?.stage === 'taking'
+              ? { label: '进行中', tone: 'bg-blue-50 text-blue-700' }
+              : yearRecords.length
+                ? { label: `已作答 ${yearRecords.length} 次 · 最高 ${Math.max(...yearRecords.map(item => item.score))} / ${paper.totalScore}`, tone: 'bg-emerald-50 text-emerald-700' }
+                : { label: '未开始', tone: 'bg-slate-100 text-slate-500' }
+            const pdfState = pdfStates[paper.year]
+            return <button type="button" key={paper.paperId} aria-pressed={selectedYear === paper.year}
               onClick={() => setSelectedYear(paper.year)}
               className={`rounded-2xl border bg-white p-4 text-left ${selectedYear === paper.year ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}>
-              <div className="text-3xl font-semibold">{paper.year}</div>
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-3xl font-semibold">{paper.year}</div>
+                <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}>{badge.label}</span>
+              </div>
               <div className="mt-3 text-sm font-semibold">浙江专升本 · 大学语文</div>
-              <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore}</div>
-            </button>)}
+              <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore}{pdfState === 'ready' ? ' · 完整原卷' : pdfState === 'missing' ? ' · 原卷未挂载' : ''}</div>
+              {draft?.stage === 'taking' && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-slate-500">
+                已答 {Object.keys(draft.answers).filter(no => Boolean(draft.answers[Number(no)]?.trim())).length} 题 · 自动暂存
+              </div>}
+            </button>
+          })}
           </div> : <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">暂无真题</div>}
         </section>
         <aside>
