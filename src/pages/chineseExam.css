@@ -1,91 +1,30 @@
 /* 语文历年真题 · 对齐数学真题的布局补充（不改全局 academy.css / index.css） */
-.academy-list:has(.zh-workspace) { padding: 0; }
+.academy-list:has(.zh-workspace),
+.academy-list:has(.zh-exam-list),
+.academy-list:has(.zh-exam-overview) { padding: 0; max-width: none; }
 
-.zh-workspace .zh-taking-layout {
-  display: grid;
-  gap: 0;
-  min-height: 0;
-  min-width: 0;
-  flex: 1;
-  width: 100%;
-}
-/* 仅保留左 / 右两侧题号导航，保证题目区宽度充足 */
-.zh-workspace .zh-taking-layout[data-pos="right"] { grid-template-columns: minmax(0, 1fr) 420px; }
-.zh-workspace .zh-taking-layout[data-pos="left"] { grid-template-columns: 420px minmax(0, 1fr); }
-.zh-workspace .zh-taking-layout[data-wide="true"][data-pos="right"] { grid-template-columns: minmax(0, 1fr) 560px; }
-.zh-workspace .zh-taking-layout[data-wide="true"][data-pos="left"] { grid-template-columns: 560px minmax(0, 1fr); }
-
-.zh-workspace .zh-taking-layout[data-pos="right"] .zh-q-pane { order: 0; }
-.zh-workspace .zh-taking-layout[data-pos="right"] .zh-nav-panel { order: 1; }
-.zh-workspace .zh-taking-layout[data-pos="left"] .zh-nav-panel { order: 0; }
-.zh-workspace .zh-taking-layout[data-pos="left"] .zh-q-pane { order: 1; }
-
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="right"] { grid-template-columns: minmax(0, 1fr) 44px; }
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="left"] { grid-template-columns: 44px minmax(0, 1fr); }
-.zh-workspace .zh-taking-layout[data-collapsed="true"] .zh-nav-panel {
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  min-height: 48px;
-}
+/* 作答页：左侧原卷 PDF，右侧电子答题工作台（与数学 Exam.tsx 对齐） */
+.zh-workspace .zh-taking-layout { display: flex; min-height: 0; min-width: 0; flex: 1; width: 100%; }
+.zh-workspace .zh-answer-panel { width: 520px; flex: 0 0 520px; }
+.zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 680px; flex-basis: 680px; }
 .zh-workspace .zh-nav-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; min-height: 44px; padding: 0 10px; border: 0;
+  background: transparent; color: #475569; font-size: 12px; font-weight: 600; white-space: nowrap;
 }
 .zh-workspace .zh-nav-toggle:hover { color: #1d4ed8; }
-.zh-workspace .zh-nav-toggle-icon { display: none; font-size: 16px; }
-.zh-workspace .zh-nav-toggle-text { display: none; writing-mode: vertical-rl; letter-spacing: .15em; }
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="left"] .zh-nav-toggle,
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="right"] .zh-nav-toggle {
-  flex-direction: column;
-  width: 32px;
-  min-height: 100px;
-  padding: 8px 0;
-}
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="left"] .zh-nav-toggle-icon,
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="right"] .zh-nav-toggle-icon,
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="left"] .zh-nav-toggle-text,
-.zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="right"] .zh-nav-toggle-text { display: inline; }
+.zh-workspace .zh-nav-toggle-icon { font-size: 16px; }
+.zh-workspace .zh-nav-toggle-text { writing-mode: vertical-rl; letter-spacing: .15em; }
 
 @media (max-width: 1180px) {
-  .zh-workspace .zh-taking-layout[data-pos="right"] { grid-template-columns: minmax(0, 1fr) 320px; }
-  .zh-workspace .zh-taking-layout[data-pos="left"] { grid-template-columns: 320px minmax(0, 1fr); }
-  .zh-workspace .zh-taking-layout[data-wide="true"][data-pos="right"] { grid-template-columns: minmax(0, 1fr) 420px; }
-  .zh-workspace .zh-taking-layout[data-wide="true"][data-pos="left"] { grid-template-columns: 420px minmax(0, 1fr); }
+  .zh-workspace .zh-answer-panel { width: 440px; flex-basis: 440px; }
+  .zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 560px; flex-basis: 560px; }
 }
 @media (max-width: 1023px) {
-  /* 手机 / 平板通过顶部标签在题目与答题卡之间切换 */
-  .zh-workspace .zh-taking-layout,
-  .zh-workspace .zh-taking-layout[data-pos="left"],
-  .zh-workspace .zh-taking-layout[data-pos="right"],
-  .zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="left"],
-  .zh-workspace .zh-taking-layout[data-collapsed="true"][data-pos="right"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .zh-workspace .zh-taking-layout .zh-nav-panel {
-    border-left: 0;
-    max-height: none;
-  }
-  .zh-workspace .zh-taking-layout[data-collapsed="true"] .zh-nav-toggle {
-    flex-direction: row;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 12px;
-  }
-  .zh-workspace .zh-taking-layout[data-collapsed="true"] .zh-nav-toggle-icon,
-  .zh-workspace .zh-taking-layout[data-collapsed="true"] .zh-nav-toggle-text { display: none; }
-  .zh-workspace .zh-taking-layout[data-collapsed="true"] .zh-nav-toggle::after { content: '展开题号导航'; }
+  .zh-workspace .zh-taking-layout { flex-direction: column; }
+  .zh-workspace .zh-answer-panel { width: 100%; flex: 1 1 auto; border-left: 0; }
+  .zh-workspace .zh-nav-toggle-text { display: none; }
+  .zh-workspace .zh-nav-toggle::after { content: '展开题号导航'; }
 }
 @media (prefers-reduced-motion: reduce) {
   .zh-workspace * { transition: none !important; }

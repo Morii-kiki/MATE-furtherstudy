@@ -49,19 +49,57 @@ const draftKey = (year: number) => `mate-zh-exam-draft-v2-${year}`
 const legacyDraftKey = (year: number) => `mate-zh-exam-attempt-v1-${year}`
 
 const subjectiveByYear = subjectiveData as unknown as Record<string, ExamQuestion[]>
+/** 阅读分析题卷面合计 40 分；个别年份机构整理值有 1–2 分出入，运行时按题数归一化，保证总分与卷面 150 分一致。 */
+const READING_TOTAL = 40
+const normalizeReadingPoints = (list: ExamQuestion[]): ExamQuestion[] => {
+  const reading = list.filter(q => q.subType === 'reading')
+  if (!reading.length) return list
+  const raw = reading.reduce((sum, q) => sum + (q.points || 0), 0)
+  if (raw === READING_TOTAL) return list
+  let assigned = 0
+  const scaled = new Map<number, number>()
+  reading.forEach((q, i) => {
+    const value = i === reading.length - 1
+      ? READING_TOTAL - assigned
+      : Math.max(1, Math.round((q.points || 1) * READING_TOTAL / raw))
+    assigned += value
+    scaled.set(q.number, value)
+  })
+  return list.map(q => scaled.has(q.number) ? { ...q, points: scaled.get(q.number) } : q)
+}
 export const papers: ExamPaper[] = [...(examData as unknown as { papers: ExamPaper[] }).papers]
   .map(paper => ({
     ...paper,
-    questions: [
+    questions: normalizeReadingPoints([
       ...paper.questions,
       ...(subjectiveByYear[String(paper.year)] || []),
-    ].sort((a, b) => a.number - b.number),
+    ].sort((a, b) => a.number - b.number)),
   }))
   .sort((a, b) => b.year - a.year)
 export const MISSING_STEM = 'stem-missing-in-source-pdf'
 export const isMissingStem = (q: ExamQuestion) => q.verification === MISSING_STEM
 export const isEssay = (q: ExamQuestion) => q.type === 'subjective' && q.subType === 'essay'
 export const paperOf = (year: number | null) => papers.find(p => p.year === year) || null
+
+/** 单题分值：客观题每题 1 分，主观题取归一化后的卷面分值。 */
+export const questionPoints = (q: ExamQuestion) => q.points ?? (q.type === 'single' || q.type === 'blank' ? 1 : 0)
+/** 卷面满分（按题面分值合计，精确对齐 150 分）。 */
+export const paperFullScore = (year: number) => paperQuestions(year).reduce((sum, q) => sum + questionPoints(q), 0)
+
+/** 高级「调整答题卡」：按原卷覆盖题号 / 题型 / 分值，仅存本机，不改写题库源文件。 */
+const mapKey = (year: number) => `mate-zh-exam-map-v1-${year}`
+export function loadQuestionMap(year: number): ExamQuestion[] | null {
+  const saved = readJson<ExamQuestion[]>(mapKey(year))
+  return Array.isArray(saved) && saved.length ? saved : null
+}
+export function saveQuestionMap(year: number, list: ExamQuestion[] | null) {
+  if (!list) { try { localStorage.removeItem(mapKey(year)) } catch { /* storage unavailable */ }; return }
+  writeJson(mapKey(year), list)
+}
+/** 读取某年实际生效的答题卡（含高级覆盖）。 */
+export function paperQuestions(year: number): ExamQuestion[] {
+  return loadQuestionMap(year) || paperOf(year)?.questions || []
+}
 
 export type ExamDraft = {
   year: number
@@ -195,7 +233,7 @@ export function loadUnfinishedDrafts(): ExamDraft[] {
     .sort((a, b) => b.startedAt - a.startedAt)
 }
 export function visibleQuestions(year: number, scope: ExamScope, section: ExamSection): ExamQuestion[] {
-  const all = paperOf(year)?.questions || []
+  const all = paperQuestions(year)
   if (scope === 'total') return all
   return all.filter(q => q.type === section)
 }
