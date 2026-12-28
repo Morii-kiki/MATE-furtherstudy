@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { selectedCourse, labels } from "../utils/courses";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -21,6 +21,7 @@ import {
 } from "../utils/aiTeacher";
 import { isLoggedIn } from "../utils/sync";
 import { useAdaptiveViewport } from "../utils/adaptiveViewportContext";
+import { papers, loadDraft, paperQuestions, questionPoints, type ExamDraft } from "./zhExamStore";
 import "./aiTeacherZh.css";
 
 const SUBJECTS = [
@@ -34,6 +35,30 @@ const CHANNELS = [
   { value: "user" as const, label: "个人 API" },
 ];
 
+/** 语文 AI 老师对话类型：新建前点选，决定辅导方式与对话标签。 */
+const ZH_DIALOG_TYPES = [
+  { key: "free", label: "自由提问", hint: "任意语文问题" },
+  { key: "choice", label: "选择题", hint: "逐项排除、定位原文依据" },
+  { key: "poem", label: "诗歌理解", hint: "意象、情感、手法与鉴赏" },
+  { key: "reading", label: "现代文阅读", hint: "主旨、结构、词句赏析" },
+  { key: "classical", label: "文言文", hint: "实词虚词、句式与翻译" },
+  { key: "language", label: "语言文字运用", hint: "成语、病句、语病与衔接" },
+  { key: "fill", label: "填空 / 简答", hint: "要点归纳与规范作答" },
+  { key: "essay", label: "作文指导", hint: "立意、结构、素材与修改" },
+] as const;
+type ZhDialogType = (typeof ZH_DIALOG_TYPES)[number]["key"];
+const zhDialogTypeLabel = (key: string) => ZH_DIALOG_TYPES.find(item => item.key === key)?.label || "自由提问";
+const ZH_DIALOG_TYPE_KEY = "mate-zh-ai-dialog-type-v1";
+const loadZhDialogType = (): ZhDialogType => {
+  try {
+    const raw = localStorage.getItem(ZH_DIALOG_TYPE_KEY);
+    return ZH_DIALOG_TYPES.some(item => item.key === raw) ? raw as ZhDialogType : "free";
+  } catch { return "free"; }
+};
+const saveZhDialogType = (value: ZhDialogType) => {
+  try { localStorage.setItem(ZH_DIALOG_TYPE_KEY, value); } catch { /* storage unavailable */ }
+};
+
 const ZH_AI_MEMORY_KEY = "mate-zh-ai-memory-v1";
 type ZhAiMemory = {
   activeId: string;
@@ -42,6 +67,9 @@ type ZhAiMemory = {
   subject: AiSubject;
   channel: AiChannel;
   sidebarCollapsed: boolean;
+  dialogType?: ZhDialogType;
+  answerYear?: number | null;
+  useAnswer?: boolean;
 };
 const loadZhAiMemory = (): ZhAiMemory | null => {
   try {
@@ -56,15 +84,20 @@ const saveZhAiMemory = (patch: Partial<ZhAiMemory>) => {
   } catch { /* storage unavailable */ }
 };
 
-const newConversation = async (subject: AiSubject, channel: AiChannel) => {
+const newConversation = async (
+  subject: AiSubject,
+  channel: AiChannel,
+  meta?: Pick<AiConversation, "title" | "kind" | "topicKey" | "topicSummary">,
+) => {
   const now = Date.now();
   const conversation: AiConversation = {
     id: crypto.randomUUID(),
-    title: "新对话",
+    title: meta?.title || "新对话",
     subject,
     channel,
     createdAt: now,
     updatedAt: now,
+    ...(meta?.kind ? { kind: meta.kind, topicKey: meta.topicKey, topicSummary: meta.topicSummary } : {}),
   };
   await db.aiConversations.add(conversation);
   return conversation.id;
@@ -114,8 +147,10 @@ export default function AITeacher() {
   );
   const [serviceError, setServiceError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [confirmNew, setConfirmNew] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => Boolean(initialZhMemoryRef.current?.sidebarCollapsed));
+  const [zhDialogType, setZhDialogType] = useState<ZhDialogType>(() => initialZhMemoryRef.current?.dialogType || loadZhDialogType());
+  const [zhUseAnswer, setZhUseAnswer] = useState(() => initialZhMemoryRef.current?.useAnswer !== false);
+  const [zhAnswerYear, setZhAnswerYear] = useState<number | null>(() => initialZhMemoryRef.current?.answerYear ?? null);
   const [zhSearch, setZhSearch] = useState("");
   const shortViewport = useAdaptiveViewport().height < 500;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -291,23 +326,55 @@ export default function AITeacher() {
           ? "border-amber-200 bg-amber-50 text-amber-700"
           : "border-slate-200 bg-slate-50 text-slate-600";
 
+  /** 直接读取本机语文真题答卷，供 AI 老师针对性辅导；模拟考试进行中不附参考答案。 */
+  const answerDrafts = useMemo(() => {
+    if (!isChineseScope) return [] as { year: number; draft: ExamDraft; answered: number }[];
+    return papers.map(paper => {
+      const draft = loadDraft(paper.year);
+      if (!draft) return null;
+      const answered = Object.keys(draft.answers).filter(no => Boolean(draft.answers[Number(no)]?.trim())).length;
+      return answered > 0 ? { year: paper.year, draft, answered } : null;
+    }).filter((item): item is { year: number; draft: ExamDraft; answered: number } => Boolean(item))
+      .sort((a, b) => (b.draft.startedAt || 0) - (a.draft.startedAt || 0));
+  }, [isChineseScope]);
+  const activeAnswer = answerDrafts.find(item => item.year === zhAnswerYear) || answerDrafts[0] || null;
+  const answerContext = (() => {
+    if (!isChineseScope || !zhUseAnswer || !activeAnswer) return "";
+    const { year, draft } = activeAnswer;
+    const canShowRef = draft.mode === "practice" || draft.stage === "result";
+    const lines = paperQuestions(year)
+      .filter(q => (draft.answers[q.number] || "").trim() || draft.ratings[q.number] !== undefined)
+      .map(q => {
+        const mine = (draft.answers[q.number] || "").trim().slice(0, 160) || "（已自评，无文字答案）";
+        const ref = canShowRef && q.answer ? `；参考答案：${q.answer.slice(0, 120)}` : "";
+        return `第 ${q.number} 题（${q.section}，${questionPoints(q)} 分）：我的答案「${mine}」${ref}`;
+      });
+    return `【本机读取的 ${year} 年大学语文答卷｜${draft.mode === "exam" ? "模拟考试" : "自由练习"}｜已记录 ${lines.length} 题，满分 150 分】\n${lines.join("\n")}\n请结合这份答卷针对性讲解；优先给提示与思路，用户明确要求完整解答时再给完整过程。`;
+  })();
+
   const doCreate = async () => {
-    if (isChineseScope) {
-      setActiveId("");
-      setText("");
-      setImages([]);
-      setError("");
-      saveZhAiMemory({ activeId: "", text: "", scrollTop: 0 });
-      return;
-    }
-    setActiveId(await newConversation(subject, channel));
+    const zhOn = isChineseScope;
+    const nextId = await newConversation(
+      zhOn ? "chinese" : subject,
+      channel,
+      zhOn ? {
+        title: `${zhDialogTypeLabel(zhDialogType)} · 新对话`,
+        kind: "topic",
+        topicKey: `dialog-type:${zhDialogType}`,
+        topicSummary: zhDialogTypeLabel(zhDialogType),
+      } : undefined,
+    );
+    setActiveId(nextId);
+    setText("");
+    setImages([]);
+    setError("");
+    if (zhOn) saveZhAiMemory({ activeId: nextId, text: "", scrollTop: 0 });
   };
-  const create = () => {
-    if (isChineseScope && (messages.length > 0 || text.trim() || images.length)) {
-      setConfirmNew(true);
-      return;
-    }
-    void doCreate();
+  const create = () => { void doCreate(); };
+  const chooseZhDialogType = (value: ZhDialogType) => {
+    setZhDialogType(value);
+    saveZhDialogType(value);
+    if (isChineseScope) saveZhAiMemory({ dialogType: value });
   };
   const remove = async (id: string) => {
     if (sending || !confirm("确认删除这段对话及图片？")) return;
@@ -369,7 +436,12 @@ export default function AITeacher() {
     })();
     let conversationId = active?.id;
     if (!conversationId)
-      conversationId = await newConversation(zhOn ? "chinese" : subject, channel);
+      conversationId = await newConversation(zhOn ? "chinese" : subject, channel, zhOn ? {
+        title: `${zhDialogTypeLabel(zhDialogType)} · 新对话`,
+        kind: "topic",
+        topicKey: `dialog-type:${zhDialogType}`,
+        topicSummary: zhDialogTypeLabel(zhDialogType),
+      } : undefined);
     const now = Date.now();
     const userMessage: AiMessage = {
       id: crypto.randomUUID(),
@@ -410,11 +482,27 @@ export default function AITeacher() {
     clearPrefill();
     const controller = new AbortController();
     requestRef.current = controller;
+    const zhContext: AiMessage[] = [];
+    if (zhOn) {
+      const parts: string[] = [];
+      const typeInfo = ZH_DIALOG_TYPES.find(item => item.key === zhDialogType);
+      if (typeInfo && typeInfo.key !== "free")
+        parts.push(`【本次辅导类型：${typeInfo.label}】请围绕「${typeInfo.hint}」引导学生，先给思路与提示，明确要求完整解答时再给完整过程。`);
+      if (answerContext) parts.push(answerContext);
+      if (parts.length) zhContext.push({
+        id: crypto.randomUUID(),
+        conversationId,
+        role: "user",
+        text: parts.join("\n\n"),
+        status: "complete",
+        createdAt: now - 1,
+      });
+    }
     try {
       const response = await askAiTeacher(
         channel,
         subject,
-        [...prior, userMessage],
+        [...prior, ...zhContext, userMessage],
         controller.signal,
       );
       await db.aiMessages.update(assistant.id, {
@@ -448,6 +536,14 @@ export default function AITeacher() {
   };
   const conversationControls = (
     <>
+      {isChineseScope && <select
+        aria-label="选择对话类型"
+        title="选择对话类型（新建时生效）"
+        value={zhDialogType}
+        onChange={event => chooseZhDialogType(event.target.value as ZhDialogType)}
+        className="zh-ai-inline-type xl:hidden">
+        {ZH_DIALOG_TYPES.map(type => <option key={type.key} value={type.key}>{type.label}</option>)}
+      </select>}
       <Button disabled={sending} className="shrink-0" onClick={create}>
         + 新建对话
       </Button>
@@ -531,10 +627,39 @@ export default function AITeacher() {
           </div>
         ) : <>
           <div className="border-b border-slate-200 p-3">
-            <div className="flex items-center gap-2">
+            <div className="zh-ai-type-label">选择对话类型（新建时生效）</div>
+            <div className="zh-ai-types" role="group" aria-label="选择对话类型">
+              {ZH_DIALOG_TYPES.map(type => (
+                <button key={type.key} type="button" title={type.hint} aria-pressed={zhDialogType === type.key}
+                  onClick={() => chooseZhDialogType(type.key)}
+                  className={`zh-ai-type ${zhDialogType === type.key ? 'active' : ''}`}>{type.label}</button>
+              ))}
+            </div>
+            <div className="mt-2 flex items-center gap-2">
               <Button className="min-w-0 flex-1" onClick={create}>+ 新建对话</Button>
               <button type="button" className="zh-ai-collapse-btn" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setSidebarCollapsed(true)}>«</button>
             </div>
+            {answerDrafts.length > 0 && <div className="zh-ai-answer-box">
+              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-[#245476]">
+                <input type="checkbox" checked={zhUseAnswer} onChange={event => {
+                  setZhUseAnswer(event.target.checked);
+                  if (isChineseScope) saveZhAiMemory({ useAnswer: event.target.checked });
+                }} />
+                直接读取我的答卷
+              </label>
+              {zhUseAnswer && <>
+                <select aria-label="选择带入的答卷年份" value={activeAnswer?.year ?? ''}
+                  onChange={event => {
+                    const year = Number(event.target.value);
+                    setZhAnswerYear(year);
+                    if (isChineseScope) saveZhAiMemory({ answerYear: year });
+                  }}
+                  className="zh-ai-answer-select">
+                  {answerDrafts.map(item => <option key={item.year} value={item.year}>{item.year} 年真题 · 已答 {item.answered} 题</option>)}
+                </select>
+                <p className="mt-1 text-[11px] leading-4 text-[#506078]">提问时自动附带这份答卷的作答内容，模拟考试进行中不附参考答案。</p>
+              </>}
+            </div>}
             <input aria-label="搜索历史对话" value={zhSearch} onChange={(event) => setZhSearch(event.target.value)} placeholder="搜索标题、题目摘要、类型…" className="zh-ai-search" />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -841,19 +966,6 @@ export default function AITeacher() {
               </div>
             </section>
           </div>
-        </Dialog>
-      )}
-      {confirmNew && (
-        <Dialog
-          title="结束本次对话并保存到历史？"
-          description="当前对话会归档进侧边栏历史列表，可随时点开查看、续聊或删除；随后开启一个干净的当前会话。"
-          onClose={() => setConfirmNew(false)}
-          footer={<>
-            <Button variant="secondary" onClick={() => setConfirmNew(false)}>取消</Button>
-            <Button onClick={() => { setConfirmNew(false); void doCreate(); }}>结束并新建</Button>
-          </>}
-        >
-          <p className="text-sm leading-6 text-slate-500">当前对话内容已保存在本机，不会丢失。</p>
         </Dialog>
       )}
     </div>

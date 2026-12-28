@@ -4,9 +4,19 @@
 .academy-list:has(.zh-exam-overview) { padding: 0; max-width: none; }
 
 /* 作答页：左侧原卷 PDF，右侧电子答题工作台（与数学 Exam.tsx 对齐） */
+.zh-workspace .exam-workspace-header { padding-top: 4px; padding-bottom: 4px; }
+.zh-workspace .exam-paper-help { display: none; }
+.zh-workspace .zh-paper-tip {
+  display: inline-grid; place-items: center; width: 16px; height: 16px;
+  border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc;
+  color: #64748b; font-size: 10px; font-weight: 700; line-height: 1; cursor: help;
+}
+.zh-workspace .zh-paper-tip:hover, .zh-workspace .zh-paper-tip:focus { border-color: #245476; color: #245476; }
 .zh-workspace .zh-taking-layout { display: flex; min-height: 0; min-width: 0; flex: 1; width: 100%; }
-.zh-workspace .zh-answer-panel { width: 520px; flex: 0 0 520px; }
-.zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 680px; flex-basis: 680px; }
+.zh-workspace .zh-answer-panel { width: 580px; flex: 0 0 580px; }
+.zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 720px; flex-basis: 720px; }
+.zh-workspace .zh-taking-layout[data-nav-hidden="true"] .zh-answer-panel { width: 700px; flex-basis: 700px; }
+.zh-workspace .zh-taking-layout[data-nav-hidden="true"][data-wide="true"] .zh-answer-panel { width: 860px; flex-basis: 860px; }
 .zh-workspace .zh-nav-toggle {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   width: 100%; min-height: 44px; padding: 0 10px; border: 0;
@@ -17,8 +27,9 @@
 .zh-workspace .zh-nav-toggle-text { writing-mode: vertical-rl; letter-spacing: .15em; }
 
 @media (max-width: 1180px) {
-  .zh-workspace .zh-answer-panel { width: 440px; flex-basis: 440px; }
-  .zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 560px; flex-basis: 560px; }
+  .zh-workspace .zh-answer-panel { width: 480px; flex-basis: 480px; }
+  .zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 600px; flex-basis: 600px; }
+  .zh-workspace .zh-taking-layout[data-nav-hidden="true"] .zh-answer-panel { width: 580px; flex-basis: 580px; }
 }
 @media (max-width: 1023px) {
   .zh-workspace .zh-taking-layout { flex-direction: column; }

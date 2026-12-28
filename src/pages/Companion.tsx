@@ -242,6 +242,9 @@ const btn = 'min-h-11 rounded-xl border border-slate-200 bg-white px-4 py-2.5 te
 const primary = 'min-h-11 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40'
 const paperTitle = (year: number) => `${year} 年浙江省普通高校专升本《大学语文》真题`
 const modeLabel = (mode: ExamMode) => mode === 'exam' ? '考试模式' : '练习模式'
+const modeNoun = (mode: ExamMode) => mode === 'exam' ? '考试' : '练习'
+const enterLabel = (mode: ExamMode, hasUnfinished = false) =>
+  hasUnfinished ? `继续${modeNoun(mode)}` : (mode === 'exam' ? '进入考场并开始计时' : '开始练习')
 const formatClock = (ms: number) => {
   const total = Math.max(0, Math.ceil(ms / 1000))
   return [Math.floor(total / 3600), Math.floor(total % 3600 / 60), total % 60].map(part => String(part).padStart(2, '0')).join(':')
@@ -287,6 +290,7 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
   const [showUnfinished, setShowUnfinished] = useState(false)
   const selected = paperOf(selectedYear)
   const unfinished = loadUnfinishedDrafts()
+  const records = loadRecords()
   const filtered = modeFilter === 'all' ? unfinished : unfinished.filter(draft => draft.mode === modeFilter)
   const resume = filtered[0] || null
   const answeredOf = (draft: ExamDraft) => Object.keys(draft.answers).filter(no => Boolean(draft.answers[Number(no)]?.trim())).length
@@ -297,12 +301,21 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
         <h2 className="text-2xl font-semibold text-slate-900">大学语文历年真题</h2>
         <Link className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]" to="/study?subject=chinese">← 返回语文学习中心</Link>
       </div>
+      {records.length > 0 && <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
+        <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
+        <div className="mt-2 divide-y divide-slate-100">
+          {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-slate-500">
+            <span>{paperTitle(item.year)} · {new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
+            <b className="text-sm text-slate-900">{item.score} / {item.total === paperFullScore(item.year) ? paperFullScore(item.year) : `${item.total}（旧 40 分制）`}</b>
+          </div>)}
+        </div>
+      </details>}
       {resume && <div className="mt-3 flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center">
         <div>
-          <h3 className="text-sm font-semibold text-amber-900">有一场未结束的{modeLabel(resume.mode) === '考试模式' ? '考试' : '作答'}</h3>
-          <p className="mt-1 text-xs text-amber-800">答卷已恢复，计时按最初截止时间继续；已超时的答卷将自动交卷。仅显示本门学科（大学语文）未结束答卷。</p>
+          <h3 className="text-sm font-semibold text-amber-900">有一场未结束的考试</h3>
+          <p className="mt-1 text-xs text-amber-800">答卷已恢复，倒计时按最初截止时间继续；已超时的答卷将自动交卷。</p>
         </div>
-        <button type="button" onClick={() => onResume(resume)} className="min-h-11 rounded-xl bg-amber-900 px-5 py-2.5 text-sm font-medium text-white">继续{modeLabel(resume.mode) === '考试模式' ? '考试' : '作答'}</button>
+        <button type="button" onClick={() => onResume(resume)} className="min-h-11 rounded-xl bg-amber-900 px-5 py-2.5 text-sm font-medium text-white">继续{modeNoun(resume.mode)}</button>
       </div>}
       {unfinished.length > 0 && <section className="mt-2 rounded-xl border border-amber-100 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -331,7 +344,7 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
         <span className="text-slate-500">新答卷默认方式</span>
         {(['practice', 'exam'] as ExamMode[]).map(mode =>
           <button key={mode} type="button" aria-pressed={nav.mode === mode} onClick={() => updateSettings({ mode })}
-            className={`min-h-9 rounded-lg px-3 py-1.5 ${nav.mode === mode ? 'bg-blue-600 font-semibold text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300'}`}>{modeLabel(mode)}</button>)}
+            className={`min-h-9 rounded-lg px-3 py-1.5 ${nav.mode === mode ? 'bg-blue-600 font-semibold text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300'}`}>{mode === 'exam' ? '模拟考试' : '自由练习'}</button>)}
       </div>
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
         <section>
@@ -355,7 +368,7 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
             <p className="mt-3 text-5xl font-semibold">{selected?.year ?? '—'}</p>
             <h3 className="mt-2 font-semibold">浙江专升本 · 大学语文</h3>
             <p className="mt-4 text-sm leading-6 text-slate-500">{selected?.durationMinutes ?? 150} 分钟 · {selected?.totalScore ?? 150} 分<br />自动保存 · 题号导航 · 电子作答</p>
-            <button type="button" disabled={!selected} onClick={() => selected && onStart(selected.year)} className={`${primary} mt-5 w-full`}>查看须知并进入考场</button>
+            <button type="button" disabled={!selected} onClick={() => selected && onStart(selected.year)} className={`${primary} mt-5 w-full`}>{nav.mode === 'exam' ? '查看须知并进入考场' : '查看须知并开始练习'}</button>
           </div>
         </aside>
       </div>
@@ -363,44 +376,59 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
   </div>
 }
 
-/** 高级「调整答题卡」：按原卷覆盖题号 / 题型 / 分值，仅存本机，不改题库源文件。 */
+/** 高级「调整答题卡」：借鉴数学真题页，按当前题逐条覆盖原卷题号 / 题型 / 分值，仅存本机，不改题库源文件。 */
+const zhKindOf = (q: ExamQuestion) => q.subType === 'essay' ? 'essay' : q.subType === 'practical' ? 'practical' : q.subType === 'reading' ? 'reading' : q.type
+
 function ZhQuestionMapEditor({ year }: { year: number }) {
   const [items, setItems] = useState<ExamQuestion[]>(() => loadQuestionMap(year) || paperQuestions(year))
+  const [activeIndex, setActiveIndex] = useState(0)
   const [msg, setMsg] = useState('')
-  const patch = (number: number, patch: Partial<ExamQuestion>) =>
-    setItems(prev => prev.map(q => q.number === number ? { ...q, ...patch } : q))
+  const active = items[Math.min(activeIndex, Math.max(0, items.length - 1))]
+  const patch = (patch: Partial<ExamQuestion>) => {
+    if (!active) return
+    setItems(prev => prev.map(q => q.number === active.number ? { ...q, ...patch } : q))
+  }
   const add = () => {
     const nextNo = Math.max(0, ...items.map(q => q.number)) + 1
     setItems(prev => [...prev, { id: `${year}-custom-${nextNo}`, type: 'subjective', subType: 'reading', number: nextNo, section: '阅读分析题', question: '（按原卷补充的答题记录）', answer: '', analysis: '', points: 1, sourceYear: year, sourceQuestionNo: String(nextNo) }])
+    setActiveIndex(items.length)
     setMsg(`已添加第 ${nextNo} 条答题记录，请点「保存答题卡」生效。`)
   }
   const removeLast = () => {
     if (items.length <= 1) return
     setItems(prev => prev.slice(0, -1))
-    setMsg('已移除末尾空白记录，已有答案不会被清除。')
+    setActiveIndex(prev => Math.max(0, Math.min(prev, items.length - 2)))
+    setMsg('已移除末条记录，已有答案不会被清除。')
   }
-  const save = () => { saveQuestionMap(year, items.sort((a, b) => a.number - b.number)); setMsg('已保存到本机，进入作答后按新答题卡生效。') }
-  const reset = () => { saveQuestionMap(year, null); setItems(paperQuestions(year)); setMsg('已恢复原卷默认答题卡。') }
+  const save = () => { saveQuestionMap(year, [...items].sort((a, b) => a.number - b.number)); setMsg('已保存到本机，进入作答后按新答题卡生效。') }
+  const reset = () => { saveQuestionMap(year, null); setItems(paperQuestions(year)); setActiveIndex(0); setMsg('已恢复原卷默认答题卡。') }
   return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
     <p className="text-xs font-semibold text-amber-900">按原卷调整答题卡，不改写原题</p>
-    <p className="mt-1 text-[11px] leading-5 text-amber-800">仅调整导航题号、题型与分值；更改不会清除已写答案。当前共 {items.length} 条答题记录。</p>
-    <div className="mt-3 max-h-60 space-y-2 overflow-y-auto pr-1">
-      {items.map(q => <div key={q.id} className="grid grid-cols-[54px_1fr_92px_64px] items-center gap-2 text-xs text-amber-900">
-        <input aria-label={`第 ${q.number} 题原卷题号`} type="number" min={1} max={200} value={q.number} onChange={e => patch(q.number, { number: Math.max(1, Number(e.target.value) || 1) })} className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5" />
-        <select aria-label={`第 ${q.number} 题题型`} value={q.subType === 'essay' ? 'essay' : q.subType === 'practical' ? 'practical' : q.subType === 'reading' ? 'reading' : q.type}
-          onChange={e => {
-            const v = e.target.value
-            if (v === 'single' || v === 'blank') patch(q.number, { type: v, subType: undefined, section: v === 'single' ? '选择题' : '填空题' })
-            else patch(q.number, { type: 'subjective', subType: v as 'reading' | 'practical' | 'essay', section: v === 'essay' ? '作文' : v === 'practical' ? '应用文写作' : '阅读分析题' })
-          }} className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5">
+    <p className="mt-1 text-[11px] leading-5 text-amber-800">更改题型、题号或分值不会清除已写答案；当前共 {items.length} 条答题记录。选好记录后逐条修改，最后点「保存答题卡」。</p>
+    <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr]">
+      <label className="text-xs text-amber-900">选择答题记录
+        <select aria-label="选择答题记录" value={active?.number ?? ''} onChange={e => setActiveIndex(items.findIndex(q => q.number === Number(e.target.value)))} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2">
+          {items.map((q, index) => <option key={`${q.id}-${index}`} value={q.number}>第 {q.number} 条 · {q.section}</option>)}
+        </select>
+      </label>
+      <label className="text-xs text-amber-900">原卷题号
+        <input aria-label="原卷题号" type="number" min={1} max={200} value={active?.number ?? 1} onChange={e => patch({ number: Math.max(1, Number(e.target.value) || 1) })} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2" />
+      </label>
+      <label className="text-xs text-amber-900">题型
+        <select aria-label="当前题型" value={active ? zhKindOf(active) : 'single'} onChange={e => {
+          const v = e.target.value
+          if (v === 'single' || v === 'blank') patch({ type: v, subType: undefined, section: v === 'single' ? '选择题' : '填空题' })
+          else patch({ type: 'subjective', subType: v as 'reading' | 'practical' | 'essay', section: v === 'essay' ? '作文' : v === 'practical' ? '应用文写作' : '阅读分析题' })
+        }} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2">
           <option value="single">选择题</option><option value="blank">填空题</option><option value="reading">阅读分析题</option><option value="practical">应用文写作</option><option value="essay">作文</option>
         </select>
-        <input aria-label={`第 ${q.number} 题分值`} type="number" min={0} max={100} value={questionPoints(q)} onChange={e => patch(q.number, { points: Math.max(0, Number(e.target.value) || 0) })} className="w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5" />
-        <span className="truncate text-[11px] text-amber-700">分</span>
-      </div>)}
+      </label>
+      <label className="text-xs text-amber-900">分值
+        <input aria-label="本题分值" type="number" min={0} max={100} value={active ? questionPoints(active) : 0} onChange={e => patch({ points: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2" />
+      </label>
     </div>
     <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" onClick={add} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-blue-700">＋ 添加答题记录</button>
+      <button type="button" onClick={add} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-blue-700">＋ 添加一个答题记录（保留已有答案）</button>
       <button type="button" onClick={removeLast} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-blue-700">− 移除末条</button>
       <button type="button" onClick={save} className="min-h-9 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white">保存答题卡</button>
       <button type="button" onClick={reset} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-slate-600">恢复原卷默认</button>
@@ -419,20 +447,27 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
   const paper = paperOf(year)
   const draft = loadDraft(year)
   const records = loadRecords().filter(item => item.year === year)
-  const [confirmBack, setConfirmBack] = useState(false)
   const hasUnfinished = draft?.stage === 'taking'
   const fullScore = paperFullScore(year)
   const bestScore = records.length ? Math.max(...records.map(item => item.score)) : null
-  const requestBack = () => { if (hasUnfinished) setConfirmBack(true); else onBack() }
   if (!paper) return null
 
   return <div className="zh-exam-overview min-h-full bg-slate-50 p-4 md:p-6">
     <div className="mx-auto max-w-4xl rounded-3xl border border-slate-200 bg-white p-5 md:p-7">
       <div className="flex flex-nowrap items-center justify-between gap-3">
-        <button type="button" onClick={requestBack} className="text-xs text-slate-500">← 返回真题库</button>
+        <button type="button" onClick={onBack} className="text-xs text-slate-500">← 返回真题库</button>
         <Link className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]" to="/study?subject=chinese">← 返回语文学习中心</Link>
       </div>
-      {hasUnfinished && <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs leading-6 text-[#245476]">有一场未结束的作答（已答 {Object.keys(draft?.answers || {}).length} 题），进入后将继续原进度与剩余时间。</p>}
+      {records.length > 0 && <details className="mt-3 rounded-xl border border-slate-200 px-4 py-2.5">
+        <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
+        <div className="mt-2 divide-y divide-slate-100">
+          {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-500">
+            <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
+            <b className="text-sm text-slate-900">{item.score} / {item.total === fullScore ? fullScore : `${item.total}（旧 40 分制）`}</b>
+          </div>)}
+        </div>
+      </details>}
+      {hasUnfinished && <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs leading-6 text-[#245476]">有一场未结束的考试 · 答卷已恢复，倒计时按最初截止时间继续；已超时的答卷将自动交卷。（已答 {Object.keys(draft?.answers || {}).length} 题）</p>}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
         <span className="font-semibold text-blue-700">本卷作答统计</span>
         <span>累计作答 <b className="text-slate-900">{records.length}</b> 次</span>
@@ -449,20 +484,20 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
             <p className="text-xs font-semibold text-slate-700">选择作答方式</p>
             <label className="flex items-start gap-2 text-xs leading-6 text-slate-600">
               <input type="radio" name="zh-exam-mode" value="practice" checked={nav.mode === 'practice'} onChange={() => updateSettings({ mode: 'practice' })} className="mt-1.5" />
-              练习模式 · 选择即时判分，填空与主观题可对照参考答案自评
+              自由练习 · 选择即时判分，填空与主观题可对照参考答案自评，不计正式考试时长
             </label>
             <label className="flex items-start gap-2 text-xs leading-6 text-slate-600">
               <input type="radio" name="zh-exam-mode" value="exam" checked={nav.mode === 'exam'} onChange={() => updateSettings({ mode: 'exam' })} className="mt-1.5" />
-              考试模式 · 不即时判分，交卷后统一核对
+              模拟考试 · 全程不即时判分，150 分钟倒计时，交卷后统一核对
             </label>
-            <p className="text-[11px] leading-6 text-slate-500">在线开始，作答自动暂存在本机；刷新或退出后可恢复进度，考试模式按最初截止时间继续计时。判错且有作答的题目会自动写入语文错题本，带真题来源。</p>
+            <p className="text-[11px] leading-6 text-slate-500">在线开始，作答自动暂存在本机；刷新或退出后可恢复进度，模拟考试按最初截止时间继续计时。判错且有作答的题目会自动写入语文错题本，带真题来源。</p>
           </div>
           <ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600">
             <li>01 · 左侧保留完整原卷与材料，右侧输入电子答案。</li>
-            <li>02 · 选择题点选；填空、阅读、应用文与作文键入，练习模式可即时对答案与自评。</li>
+            <li>02 · 选择题点选；填空、阅读、应用文与作文键入，自由练习可即时对答案与自评。</li>
             <li>03 · 作文支持直接打字，也可自备纸张手写后拍照或上传文件。</li>
-            <li>04 · 可标记复查题，题号导航支持左／右切换与收起。</li>
-            <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；考试模式退出不暂停计时。</li>
+            <li>04 · 可标记复查题，题号导航支持左／右切换、显隐与加宽答题区。</li>
+            <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；模拟考试退出不暂停计时。</li>
             <li>06 · 交卷后按 150 分卷面分值显示得分与逐题解析，错题同步到语文错题本。</li>
           </ol>
           <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 40 分、阅读分析 40 分、写作 70 分（应用文 20 + 作文 50），合计 150 分。</div>
@@ -470,29 +505,15 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
             <summary className="cursor-pointer text-xs text-slate-500">调整答题卡（高级）</summary>
             <div className="mt-3"><ZhQuestionMapEditor year={year} /></div>
           </details>
-          {records.length > 0 && <section className="mt-5 rounded-2xl border border-slate-200 p-4">
-            <h3 className="text-sm font-semibold">历次作答记录</h3>
-            <div className="mt-2 divide-y divide-slate-100">
-              {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-500">
-                <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
-                <b className="text-sm text-slate-900">{item.score} / {item.total === fullScore ? fullScore : `${item.total}（旧 40 分制）`}</b>
-              </div>)}
-            </div>
-          </section>}
         </section>
         <aside className="rounded-2xl bg-slate-50 p-5">
           <p className="text-xs text-slate-400">试卷信息</p>
           <p className="mt-4 text-lg font-semibold">大学语文</p>
           <p className="mt-3 text-sm text-slate-500">{paper.durationMinutes} 分钟 · 满分 {fullScore}</p>
           <p className="mt-3 text-xs leading-6 text-slate-500">建议电脑横屏使用，答题区可加宽。平板 / 手机可在原卷和答题卡之间切换。</p>
-          <button type="button" onClick={() => onEnter(year)} className={`${primary} mt-6 w-full`}>{hasUnfinished ? '继续作答并开始计时' : '进入考场并开始计时'}</button>
+          <button type="button" onClick={() => onEnter(year)} className={`${primary} mt-6 w-full`}>{enterLabel(nav.mode, hasUnfinished)}</button>
         </aside>
       </div>
-      {confirmBack && <Dialog title="是否保存并退出？" description="已填内容将自动暂存在本机，下次进入可继续作答。"
-        onClose={() => setConfirmBack(false)}
-        footer={<><button type="button" className={btn} onClick={() => { setConfirmBack(false); onBack() }}>保存并退出</button><button type="button" className={primary} onClick={() => setConfirmBack(false)}>继续作答</button></>}>
-        <p className="text-xs leading-6 text-slate-500">返回后本次作答不会交卷，已填内容仍保存在本机。</p>
-      </Dialog>}
     </div>
   </div>
 }
@@ -520,7 +541,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
   })
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
-  const [confirmBack, setConfirmBack] = useState(false)
+  const [showReview, setShowReview] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [navFilter, setNavFilter] = useState<'all' | 'unanswered' | 'marked'>('all')
   const [mobileTab, setMobileTab] = useState<'paper' | 'answer'>('paper')
@@ -599,7 +620,8 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
       })
       update({ ratings, stage: 'result', submittedAt, recorded: true })
       updateNav({ level: 'result', index: draft.index })
-      setNotice(auto ? '考试时间到，已自动交卷。' : wrongCount ? `已交卷：${wrongCount} 道错题已写入语文错题本（带真题来源）。` : '已交卷：没有需要写入错题本的错题。')
+      const doneWord = draft.mode === 'exam' ? '已交卷' : '已完成练习'
+      setNotice(auto ? '考试时间到，已自动交卷。' : wrongCount ? `${doneWord}：${wrongCount} 道错题已写入语文错题本（带真题来源）。` : `${doneWord}：没有需要写入错题本的错题。`)
     } catch {
       pushToast({ icon: '!', title: '成绩与错题保存失败，请重试' })
     } finally {
@@ -644,7 +666,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
   const unanswered = allScorable.filter(q => !isAnswered(q)).length
   const answeredCount = scorable.filter(isAnswered).length
   const remain = draft.mode === 'exam' && draft.deadlineAt ? draft.deadlineAt - now : 0
-  const requestBack = () => { if (answeredCount > 0 || Object.keys(draft.answers).length > 0 || assets.length > 0) setConfirmBack(true); else onBack() }
+  const requestBack = () => onBack()
 
   const setEssayMethod = (number: number, method: EssayMethod) => update({ essayMethods: { ...essayMethods, [number]: method } })
   const uploadEssayFiles = async (number: number, fileList: FileList | null) => {
@@ -714,7 +736,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
         <button type="button" className="text-xs text-slate-500" onClick={onBack}>← 返回真题库</button>
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
-          <h2 className="text-base font-semibold">自评成绩（非官方成绩）</h2>
+          <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（自评，非官方成绩）' : '练习结果（自评）'}</h2>
           <div className="mt-3 flex items-baseline gap-2"><span className="text-4xl font-semibold text-blue-600">{totalScore}</span><span className="text-sm text-slate-400">/ {fullScore} 分</span></div>
           <p className="mt-2 text-xs leading-6 text-slate-500">{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：<b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b></span>)}</p>
           <p className="mt-1 text-xs leading-6 text-slate-500">未作答 {unanswered} 题 · 错题 {wrongQuestions.length} 题{notice ? ` · ${notice}` : ''}。填空、阅读、应用文与作文可点「答对 / 答错」自评计分；有作答且判错的选择／填空题会自动同步到语文错题本。</p>
@@ -794,12 +816,12 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
   </div>
 
   return <div className="exam-workspace zh-workspace fixed inset-0 z-50 flex min-w-0 flex-col bg-slate-100 text-slate-900">
-    <header className="exam-workspace-header flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5">
+    <header className="exam-workspace-header flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-1.5 sm:px-5">
       <div className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto">
         <button type="button" onClick={requestBack} className="min-h-11 shrink-0 px-1 text-xs text-slate-500">保存并退出</button>
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold">{paperTitle(year)}</h1>
-          <p className="mt-1 text-[11px] text-slate-400">{draft.mode === 'exam' ? `${paper.durationMinutes} 分钟 · 原卷 + 电子答卷` : '练习模式 · 原卷 + 电子答卷'}</p>
+          <p role="status" className="mt-0.5 truncate text-[11px] text-slate-400">{draft.mode === 'exam' ? '模拟考试' : '自由练习'} · 已答 {answeredCount}/{scorable.length} 题（满分 {fullScore} 分）· 标记 {marks.length} · 已自动暂存</p>
         </div>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -808,47 +830,44 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
           onFocus={() => setShowTimer(true)} onBlur={() => setShowTimer(false)}
           onClick={() => setShowTimer(!showTimer)}
           className={`min-h-11 rounded-xl px-3 py-2 font-mono text-sm tabular-nums ${remain <= 300000 ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-600'}`}>{showTimer || remain <= 300000 ? formatClock(remain) : '显示时间'}</button>}
-        <button type="button" disabled={saving} onClick={() => void submit()} className={primary}>{saving ? '正在交卷…' : '检查并交卷'}</button>
+        <button type="button" onClick={() => setShowReview(true)} className={btn}>检查</button>
+        <button type="button" disabled={saving} onClick={() => void submit()} className={primary}>{saving ? '正在保存…' : draft.mode === 'exam' ? '交卷' : '完成练习'}</button>
       </div>
     </header>
-    <div className="exam-save-strip flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 text-[11px] sm:px-5">
-      <span role="status" className="text-slate-500">作答已暂存在本机 · 刷新后可恢复</span>
-      <div className="flex flex-wrap gap-x-3 gap-y-1">
-        <span className="text-slate-400">已答 {answeredCount}/{scorable.length} 题（满分 {fullScore} 分）· 标记 {marks.length}</span>
-      </div>
-    </div>
     <div className="exam-mobile-tabs flex shrink-0 gap-2 border-b border-slate-200 bg-white p-2 lg:hidden" role="group" aria-label="考试工作区">
       <button type="button" aria-pressed={mobileTab === 'paper'} onClick={() => setMobileTab('paper')} className={`min-h-11 min-w-0 flex-1 rounded-lg p-2 text-xs ${mobileTab === 'paper' ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-500'}`}>原卷 / 材料</button>
       <button type="button" aria-pressed={mobileTab === 'answer'} onClick={() => setMobileTab('answer')} className={`min-h-11 min-w-0 flex-1 rounded-lg p-2 text-xs ${mobileTab === 'answer' ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-500'}`}>答题卡 · 第 {current?.number ?? 1} 题</button>
     </div>
-    <div className={`zh-taking-layout flex min-h-0 flex-1 ${nav.navPosition === 'left' ? 'flex-row-reverse' : ''}`} data-pos={nav.navPosition} data-wide={wideNav ? 'true' : 'false'}>
+    <div className={`zh-taking-layout flex min-h-0 flex-1 ${nav.navPosition === 'left' ? 'flex-row-reverse' : ''}`} data-pos={nav.navPosition} data-wide={wideNav ? 'true' : 'false'} data-nav-hidden={nav.navHidden ? 'true' : 'false'}>
       <section id="exam-paper-panel" aria-label="原卷与材料" data-active={mobileTab === 'paper'} className={`${mobileTab === 'paper' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col bg-slate-200/70 p-2 lg:flex lg:p-3`}>
-        <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs">
-          <span className="text-slate-500">原卷 PDF · 阅读材料与题面保持原样</span>
-          <div className="flex flex-wrap gap-3">
-            <a href={paper.paperUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center font-medium text-blue-600">新窗口打开 PDF</a>
-            <button type="button" onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})} className="hidden min-h-11 text-slate-500 sm:block">专注全屏</button>
+        <div className="mb-1.5 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-1 text-xs">
+          <span className="flex items-center gap-1.5 text-slate-500">原卷 PDF
+            <span className="zh-paper-tip" tabIndex={0} role="note" aria-label="原卷 PDF 使用提示" title="分屏宽度改变后，如原卷横向裁切，请在 PDF 工具栏选择“适应宽度”或缩小；手机内嵌 PDF 无法翻页时请用“新窗口打开 PDF”。切换不会清空答案。">?</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <a href={paper.paperUrl} target="_blank" rel="noreferrer" className="flex min-h-9 items-center font-medium text-blue-600">新窗口打开 PDF</a>
+            <button type="button" onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})} className="hidden min-h-9 text-slate-500 sm:block">专注全屏</button>
           </div>
         </div>
-        <p className="exam-paper-help mb-2 shrink-0 px-2 text-[11px] leading-5 text-slate-500">分屏宽度改变后，如原卷横向裁切，请在 PDF 工具栏选择“适应宽度”或缩小；系统保留当前页，不强制重载。手机内嵌 PDF 无法翻页时，请使用“新窗口打开 PDF”；切换不会清空答案。</p>
         <iframe title={`${year} 年大学语文真题原卷`} src={`${paper.paperUrl}#toolbar=1&navpanes=0&view=FitH`} className="min-h-0 w-full flex-1 rounded-xl border-0 bg-white" />
       </section>
       <aside id="exam-answer-panel" aria-label="电子答题工作台" data-active={mobileTab === 'answer'} className={`zh-answer-panel ${mobileTab === 'answer' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col border-l border-slate-200 bg-white lg:flex`}>
-        <div className="exam-answer-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
+        <div className="exam-answer-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-1.5">
           <h2 className="text-sm font-semibold">电子答题工作台</h2>
           <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex gap-1" role="group" aria-label="题号导航位置">
+            {!nav.navHidden && <div className="flex gap-1" role="group" aria-label="题号导航位置">
               {([['left', '左'], ['right', '右']] as [NavPosition, string][]).map(([pos, label]) =>
                 <button type="button" key={pos} data-nav-pos={pos} aria-pressed={nav.navPosition === pos}
                   className={`min-h-9 rounded-lg px-2.5 py-1 text-xs ${nav.navPosition === pos ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-500'}`}
                   onClick={() => updateNav({ navPosition: pos })}>{label}</button>)}
-            </div>
+            </div>}
+            <button type="button" aria-pressed={nav.navHidden} onClick={() => updateNav({ navHidden: !nav.navHidden })} className="min-h-9 px-2 text-xs text-slate-500">{nav.navHidden ? '显示题号' : '隐藏题号'}</button>
             <button type="button" onClick={() => setWideNav(!wideNav)} className="min-h-9 px-2 text-xs text-slate-500">{wideNav ? '标准宽度' : '加宽答题区'}</button>
-            <button type="button" aria-label="收起题号导航" onClick={() => updateNav({ navCollapsed: true })} className="min-h-9 px-2 text-xs text-slate-500">收起 «</button>
+            {!nav.navHidden && <button type="button" aria-label="收起题号导航" onClick={() => updateNav({ navCollapsed: true })} className="min-h-9 px-2 text-xs text-slate-500">收起 «</button>}
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
-          {nav.navCollapsed ? <button type="button" className="zh-nav-toggle" aria-label="展开题号导航" onClick={() => updateNav({ navCollapsed: false })}>
+          {nav.navHidden ? null : nav.navCollapsed ? <button type="button" className="zh-nav-toggle" aria-label="展开题号导航" onClick={() => updateNav({ navCollapsed: false })}>
             <span className="zh-nav-toggle-icon">☰</span><span className="zh-nav-toggle-text">题号</span>
           </button> : renderNavigation()}
           <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -943,17 +962,40 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
               <span className="text-xs tabular-nums text-slate-400">{draft.index + 1}/{questions.length}</span>
               {draft.index < questions.length - 1
                 ? <button type="button" onClick={() => update({ index: draft.index + 1 })} className={`${primary} flex-1`}>下一题</button>
-                : <button type="button" disabled={saving} onClick={() => void submit()} className={`${primary} flex-1`}>{saving ? '正在保存…' : '交卷并核对答案'}</button>}
+                : <button type="button" onClick={() => setShowReview(true)} className={`${primary} flex-1`}>检查作答</button>}
             </div>
           </div>
         </div>
       </aside>
     </div>
     {notice && <div role="status" className="shrink-0 border-t border-slate-200 bg-white px-5 py-2 text-xs text-slate-500">{notice}</div>}
-    {confirmBack && <Dialog title="是否保存并退出？" description="已填写内容将自动暂存在本机，下次进入可继续作答；考试模式剩余时间不暂停。"
-      onClose={() => setConfirmBack(false)}
-      footer={<><button type="button" className={btn} onClick={() => { setConfirmBack(false); onBack() }}>保存并退出</button><button type="button" className={primary} onClick={() => setConfirmBack(false)}>继续作答</button></>}>
-      <p className="text-xs leading-6 text-slate-500">当前已答 {answeredCount} / {scorable.length} 题{draft.mode === 'exam' ? `，考试剩余 ${formatClock(remain)}` : ''}。{assets.length > 0 ? `已上传 ${assets.length} 份手写附件。` : ''}</p>
+    {showReview && <Dialog
+      title={draft.mode === 'exam' ? '交卷前检查' : '完成练习前检查'}
+      description={`已答 ${answeredCount} / ${scorable.length} 题 · 未答 ${unanswered} 题 · 标记 ${marks.length} 题${draft.mode === 'exam' ? ` · 剩余 ${formatClock(remain)}` : ''}。请再核对一遍自己的答案与完成情况；点题号可返回修改。`}
+      onClose={() => setShowReview(false)}
+      footer={<>
+        <button type="button" className={btn} onClick={() => setShowReview(false)}>返回继续作答</button>
+        <button type="button" disabled={saving} className={primary} onClick={() => { setShowReview(false); void submit() }}>{saving ? '正在保存…' : draft.mode === 'exam' ? '确认交卷' : '确认完成练习'}</button>
+      </>}>
+      <div className="zh-review-list max-h-[52vh] space-y-2 overflow-y-auto pr-1">
+        {scorable.map(q => {
+          const index = questions.findIndex(item => item.id === q.id)
+          const mine = draft.answers[q.number] || ''
+          const answered = isAnswered(q)
+          const marked = marks.includes(q.number)
+          return <div key={q.id} className={`flex items-start gap-3 rounded-xl border px-3 py-2 text-xs ${answered ? 'border-slate-200 bg-white' : 'border-amber-200 bg-amber-50/60'}`}>
+            <button type="button" onClick={() => { update({ index }); setMobileTab('answer'); setShowReview(false) }} className="shrink-0 rounded-lg bg-[#245476] px-2.5 py-1 font-semibold text-white">第 {q.number} 题</button>
+            <div className="min-w-0 flex-1 leading-5">
+              <div className="flex flex-wrap items-center gap-2 text-slate-500">
+                <span>{q.section} · {questionPoints(q)} 分</span>
+                {marked && <span className="rounded bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800">已标记复查</span>}
+                {!answered && <span className="rounded bg-rose-100 px-1.5 text-[10px] font-semibold text-rose-700">未作答</span>}
+              </div>
+              <p className="mt-1 break-words text-slate-800">{answered ? (mine.trim() || (assetCounts[q.number] ? `已上传 ${assetCounts[q.number]} 份手写附件` : '已自评')) : '—'}</p>
+            </div>
+          </div>
+        })}
+      </div>
     </Dialog>}
   </div>
 }

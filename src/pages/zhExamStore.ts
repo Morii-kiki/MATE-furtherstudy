@@ -144,11 +144,13 @@ export type NavMemory = {
   /** 题号导航位置，仅左 / 右；记忆在 mate-zh-exam-nav-v2 */
   navPosition: NavPosition
   navCollapsed: boolean
+  /** 题号导航显隐：隐藏后题号区不占位，答题区更宽 */
+  navHidden: boolean
 }
 export const defaultNavMemory = (): NavMemory => ({
   level: 'list', year: null, mode: 'practice', scope: 'total', section: 'single',
   index: 0, scrollTop: 0, showPaperPdf: false,
-  navPosition: 'right', navCollapsed: false,
+  navPosition: 'right', navCollapsed: false, navHidden: false,
 })
 
 const readJson = <T>(key: string): T | null => {
@@ -180,6 +182,7 @@ export function loadNavMemory(): NavMemory {
     showPaperPdf: Boolean(saved.showPaperPdf),
     navPosition: saved.navPosition === 'left' ? 'left' : 'right',
     navCollapsed: Boolean(saved.navCollapsed),
+    navHidden: Boolean(saved.navHidden),
   }
 }
 export function saveNavMemory(patch: Partial<NavMemory>) {
