@@ -117,7 +117,6 @@ function UnitPanel({ subject }: { subject: keyof typeof units }) {
         {nodes.length>0 && <button onClick={()=>setLayer('map')}>学习地图 →</button>}
         <Link to={'/lessons?subject='+subject}>跟着学 →</Link>
         <Link to={'/practice?subject='+subject}>专项练习 →</Link>
-        {subject==='chinese' && <Link to="/vocabulary?subject=chinese">文言字词 →</Link>}
       </div>
     </Dialog>}
     {active && <StudyQuestion key={active.state.step.id + active.state.mode + active.state.stage}

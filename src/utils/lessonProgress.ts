@@ -1,11 +1,11 @@
 import { db } from '../db/db'
-import type { LessonAttempt, LessonProgress, LessonReviewStage, Subject } from '../db/types'
+import type { Course, LessonAttempt, LessonProgress, LessonReviewStage } from '../db/types'
 import { getLessonUnit } from '../data/lessonUnits'
 
 export type LessonProgressUpdate = Pick<LessonProgress, 'lessonId' | 'subject'> &
   Partial<Omit<LessonProgress, 'lessonId' | 'subject' | 'updatedAt'>>
 
-export type LessonAttemptInput = Omit<LessonAttempt, 'id' | 'createdAt' | 'contentVersion'> & { subject: Subject; contentVersion?: string }
+export type LessonAttemptInput = Omit<LessonAttempt, 'id' | 'createdAt' | 'contentVersion'> & { subject: Course; contentVersion?: string }
 
 export const getLessonProgress = (lessonId: string) => db.lessonProgress.get(lessonId)
 
@@ -79,7 +79,7 @@ export const recordLessonAttempt = async (input: LessonAttemptInput): Promise<Le
   })
 }
 
-export const finalizeIndependentRound = async (input: { lessonId: string; subject: Subject; round: number }): Promise<{ progress: LessonProgress; firstCorrect: number }> => {
+export const finalizeIndependentRound = async (input: { lessonId: string; subject: Course; round: number }): Promise<{ progress: LessonProgress; firstCorrect: number }> => {
   const unit = getLessonUnit(input.lessonId)
   if (!unit || unit.subject !== input.subject) throw new Error('课程与科目不匹配')
   const questions = unit.independent.slice((input.round - 1) * 3, input.round * 3)
@@ -99,7 +99,7 @@ export const finalizeIndependentRound = async (input: { lessonId: string; subjec
   })
 }
 
-export const beginNextIndependentRound = async (input: { lessonId: string; subject: Subject; expectedRound: number }): Promise<LessonProgress> => {
+export const beginNextIndependentRound = async (input: { lessonId: string; subject: Course; expectedRound: number }): Promise<LessonProgress> => {
   const unit = getLessonUnit(input.lessonId)
   if (!unit || unit.subject !== input.subject || unit.independent.slice(input.expectedRound * 3, (input.expectedRound + 1) * 3).length !== 3) throw new Error('暂时没有新的独立题组')
   return db.transaction('rw', db.lessonProgress, async () => {
@@ -114,7 +114,7 @@ export const beginNextIndependentRound = async (input: { lessonId: string; subje
 // A review answer and the resulting spaced-review state must be committed as
 // one unit. Otherwise a refresh between two writes can consume the fresh item
 // without counting the review, or let an old tab silently rewind mastery.
-export const recordLessonReview = async (input: { lessonId: string; subject: Subject; exerciseId: string; response: string; expectedReviewStage: LessonReviewStage }): Promise<{ attempt: LessonAttempt; progress: LessonProgress }> => {
+export const recordLessonReview = async (input: { lessonId: string; subject: Course; exerciseId: string; response: string; expectedReviewStage: LessonReviewStage }): Promise<{ attempt: LessonAttempt; progress: LessonProgress }> => {
   const unit = getLessonUnit(input.lessonId)
   const question = unit?.review.find((item) => item.id === input.exerciseId)
   if (!unit || unit.subject !== input.subject || !question) throw new Error('复测题与课程不匹配')

@@ -8,7 +8,7 @@ export function selectedCourse(search: string) {
   return courses.find(id => id === value)
 }
 export function routeCourse(path: string, search: string): Course | undefined {
-  if (path.startsWith('/lessons/')) return path.includes('/math-') ? 'math' : 'english'
+  if (path.startsWith('/lessons/')) return path.startsWith('/lessons/chinese-') ? 'chinese' : path.includes('/math-') ? 'math' : 'english'
   if (path === '/dictation') return 'english'
   if (['/study', '/wrongbook'].includes(path)) return selectedCourse(search)
   if (['/vocabulary', '/lessons', '/ai-teacher', '/practice', '/exam'].includes(path)) return selectedCourse(search) || 'english'

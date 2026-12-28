@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import CreatorSignature from '../CreatorSignature'
 
-export type LessonVisualKind = 'domain' | 'derivative' | 'syntax' | 'reading'
+export type LessonVisualKind = 'domain' | 'derivative' | 'syntax' | 'reading' | 'classical-words' | 'classical-syntax'
 
 interface SceneVisualProps {
   kind: LessonVisualKind
@@ -117,6 +117,136 @@ function ReadingVisual({ step, progress }: Pick<SceneVisualProps, 'step' | 'prog
   </div>
 }
 
+type ClassicalToken = { text: string; focus?: boolean }
+type ClassicalScene = {
+  lines: ClassicalToken[][]
+  notes: { label: string; text: string }[]
+  summary: string
+  aria: string
+}
+
+const classicalScenes: Record<'classical-words' | 'classical-syntax', ClassicalScene[]> = {
+  'classical-words': [
+    {
+      lines: [[{ text: '温' }, { text: '故', focus: true }, { text: '而知' }, { text: '新', focus: true }]],
+      notes: [
+        { label: '故', text: '旧的，学过的知识' },
+        { label: '新', text: '新的理解、新的体会' },
+        { label: '方法', text: '把词放回句子，比较相对词' },
+      ],
+      summary: '“故”与“新”相对，所以“故”指学过的知识。',
+      aria: '文言实词演示：温故而知新，故与新相对，故指学过的知识。',
+    },
+    {
+      lines: [[{ text: '学而时习' }, { text: '之', focus: true }]],
+      notes: [
+        { label: '之', text: '代词，指学过的内容' },
+        { label: '习', text: '温习' },
+        { label: '方法', text: '代词先往前找对象' },
+      ],
+      summary: '“之”在动词“习”后面，指代前文说的学过的内容。',
+      aria: '文言代词演示：学而时习之，之指代学过的内容。',
+    },
+    {
+      lines: [[{ text: '人不知' }, { text: '而', focus: true }, { text: '不' }, { text: '愠', focus: true }]],
+      notes: [
+        { label: '而', text: '却，表转折' },
+        { label: '愠', text: '生气、恼怒' },
+        { label: '方法', text: '换成“却”或“然后”判断关系' },
+      ],
+      summary: '前后语义相反，所以“而”表示转折，可译作“却”。',
+      aria: '文言虚词演示：人不知而不愠，而表示转折，愠是生气恼怒。',
+    },
+    {
+      lines: [[{ text: '择' }, { text: '其', focus: true }, { text: '善者而' }, { text: '从', focus: true }, { text: '之', focus: true }]],
+      notes: [
+        { label: '其', text: '他们的' },
+        { label: '之', text: '别人的优点' },
+        { label: '而', text: '顺承：先选择，再跟从' },
+      ],
+      summary: '把代词换成原词，再连成完整句子：选择他们的优点来学习。',
+      aria: '文言词义演示：择其善者而从之，其指他们的，之指别人的优点。',
+    },
+  ],
+  'classical-syntax': [
+    {
+      lines: [[{ text: '何陋' }, { text: '之' }, { text: '有' }], [{ text: '有何陋', focus: true }]],
+      notes: [
+        { label: '宾语', text: '“何陋”是“有”的宾语' },
+        { label: '标志', text: '“之”是宾语前置的标志' },
+        { label: '还原', text: '有何陋：有什么简陋的呢' },
+      ],
+      summary: '宾语前置：把提前的宾语放回动词后面，再翻译。',
+      aria: '文言句式演示：何陋之有的宾语何陋被提前，还原为有何陋。',
+    },
+    {
+      lines: [[{ text: '率' }, { text: '妻子', focus: true }, { text: '邑人来此' }, { text: '绝境', focus: true }]],
+      notes: [
+        { label: '妻子', text: '妻子和儿女' },
+        { label: '绝境', text: '与外界隔绝的地方' },
+        { label: '方法', text: '古今异义看上下文' },
+      ],
+      summary: '“妻子”是两个词，“绝境”也不是今天“无路可走”的意思。',
+      aria: '文言古今异义演示：妻子指妻子和儿女，绝境指与外界隔绝的地方。',
+    },
+    {
+      lines: [
+        [{ text: '阡陌' }, { text: '交通', focus: true }, { text: '，鸡犬相闻' }],
+        [{ text: '乃不知有汉，' }, { text: '无论', focus: true }, { text: '魏晋' }],
+      ],
+      notes: [
+        { label: '交通', text: '交错相通' },
+        { label: '无论', text: '更不必说' },
+        { label: '方法', text: '熟悉的双音节词也要拆开看' },
+      ],
+      summary: '“交通”不是运输往来，“无论”也不是不管。',
+      aria: '文言古今异义演示：交通指交错相通，无论指更不必说。',
+    },
+    {
+      lines: [
+        [{ text: '不积跬步，无以至千里' }],
+        [{ text: '三人行，必有我师焉' }],
+      ],
+      notes: [
+        { label: '跬步', text: '半步，比喻日常积累' },
+        { label: '师', text: '值得学习的人' },
+        { label: '归纳', text: '抓关键动作和结果' },
+      ],
+      summary: '归纳文意时，要选择同时符合前因和后果的概括。',
+      aria: '文言文意归纳演示：不积跬步说明积累重要，三人行说明要虚心学习。',
+    },
+  ],
+}
+
+function ClassicalVisual({ kind, step, progress, reducedMotion }: Pick<SceneVisualProps, 'kind' | 'step' | 'progress' | 'reducedMotion'> & { kind: 'classical-words' | 'classical-syntax' }) {
+  const scenes = classicalScenes[kind]
+  const scene = scenes[Math.max(0, Math.min(step, scenes.length - 1))]
+  const reveal = reducedMotion ? 1 : clamp(progress)
+  return <div className="w-full text-slate-100" role="group" aria-label={scene.aria}>
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <div className="text-[11px] font-semibold uppercase tracking-[.18em] text-amber-300">Classical Chinese</div>
+        <div className="mt-2 text-xs text-slate-300">{kind === 'classical-words' ? '实词 · 代词 · 虚词' : '句式 · 古今异义 · 文意'}</div>
+      </div>
+      <span className="text-xs text-slate-400">{step + 1} / {scenes.length}</span>
+    </div>
+    <div className="mt-5 space-y-2">
+      {scene.lines.map((line, lineIndex) => <p key={lineIndex} className="text-[clamp(22px,2.1vw,32px)] font-semibold leading-relaxed" style={{ fontFamily: "STSong, SimSun, 'Songti SC', serif" }}>
+        {line.map((token, tokenIndex) => token.focus
+          ? <mark key={tokenIndex} className="rounded-md bg-amber-200/90 px-1.5 text-slate-950" style={{ opacity: .35 + .65 * reveal }}>{token.text}</mark>
+          : <span key={tokenIndex}>{token.text}</span>)}
+      </p>)}
+    </div>
+    <div className="mt-5 grid gap-3 sm:grid-cols-3">
+      {scene.notes.map((note, noteIndex) => <div key={note.label} className="rounded-xl border border-white/10 bg-white/5 px-4 py-3" style={{ opacity: reducedMotion ? 1 : Math.max(.25, Math.min(1, (reveal - noteIndex * .12) / .55)) }}>
+        <span className="text-[11px] font-semibold text-amber-200">{note.label}</span>
+        <p className="mt-1 text-sm leading-6 text-slate-200">{note.text}</p>
+      </div>)}
+    </div>
+    <p className="mt-4 rounded-lg border border-white/10 bg-white/5 px-4 py-3 text-sm leading-6 text-slate-100" style={{ opacity: reducedMotion ? 1 : .35 + .65 * reveal }}>{scene.summary}</p>
+  </div>
+}
+
 export default function SceneVisual({ kind, step, progress, reducedMotion }: SceneVisualProps) {
   return <div data-testid={`lesson-visual-${kind}`} className="lesson-canvas relative flex min-h-[250px] items-center overflow-hidden rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-5 shadow-[0_20px_45px_rgb(15_23_42/0.15)] sm:min-h-[290px] sm:p-7">
     <div className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-blue-500/10 blur-3xl" />
@@ -125,6 +255,7 @@ export default function SceneVisual({ kind, step, progress, reducedMotion }: Sce
       {kind === 'derivative' && <DerivativeVisual step={step} progress={progress} />}
       {kind === 'syntax' && <SyntaxVisual step={step} progress={progress} reducedMotion={reducedMotion} />}
       {kind === 'reading' && <ReadingVisual step={step} progress={progress} />}
+      {(kind === 'classical-words' || kind === 'classical-syntax') && <ClassicalVisual kind={kind} step={step} progress={progress} reducedMotion={reducedMotion} />}
       <div className="mt-3 text-right text-xs text-slate-300"><CreatorSignature /></div>
     </div>
   </div>

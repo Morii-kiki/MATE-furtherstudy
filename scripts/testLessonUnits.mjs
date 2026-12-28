@@ -2,12 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LESSON_UNITS, getLessonUnit, validateLessonUnits } from '../src/data/lessonUnits.ts'
 
-test('four pilot lessons have complete and unique structured content', () => {
+test('six lessons have complete and unique structured content', () => {
   assert.deepEqual(LESSON_UNITS.map((unit) => unit.id), [
     'math-domain-constraints',
     'math-derivative-meaning',
     'english-sentence-core',
     'english-reading-evidence',
+    'chinese-classical-words',
+    'chinese-classical-syntax',
   ])
   assert.deepEqual(validateLessonUnits(LESSON_UNITS), [])
   for (const unit of LESSON_UNITS) {
