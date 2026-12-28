@@ -133,13 +133,8 @@ body:has(.academy) { background: #fff; }
 html[data-ui-motion=route] .academy .app-route-surface[data-motion-state=entering] {view-transition-name:none}
 html[data-ui-motion=route]:has(.academy)::view-transition-old(app-page) {animation: academy-leave 160ms ease-in-out both}
 @keyframes academy-enter { from { opacity:.16; transform:translateX(var(--academy-slide,60px)) scale(.925) } to {opacity:1; transform:none} }
-<<<<<<< HEAD
 @keyframes academy-leave { to {opacity:0;transform:translateY(calc(-1.5 * var(--route-motion-offset,12px)))} }
-.academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
-=======
-@keyframes academy-leave { to {opacity:0;transform:translateX(calc(-.48 * var(--academy-slide,60px))) scale(.975)} }
 .academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-title h1 a[data-current]::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
->>>>>>> master
 @media(max-width:1280px){
  .academy-bar {gap:14px}.academy-tools{gap:9px}.academy-tabs{gap:6px}.academy-title h1 {font-size:24px}
  .academy-tools>a.academy-login{padding:.43em 1em}
