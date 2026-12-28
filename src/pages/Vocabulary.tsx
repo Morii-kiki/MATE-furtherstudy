@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { VOCABULARY_SCOPES, VOCAB_SUFFIX_GROUPS, vocabInScope, vocabList, vocabScopes, vocabSuffixKey, vocabSuffixLabel, type VocabularyScope, type VocabItem } from '../data/vocabulary'
-import { pronounce, stopPronunciation } from '../utils/pronounce'
+import { pronounce } from '../utils/pronounce'
 import { Button, Page, PageHeader } from '../components/ui'
 import { useAppStore } from '../store/appStore'
 import { syncQuiet } from '../utils/sync'
@@ -107,14 +107,6 @@ export default function Vocabulary() {
     setDrawnWords((prev) => [...prev, next.word])
     setRandomCard(next)
   }, [randomCard, pool, drawnWords, roundDone])
-
-  const randomCardWord = randomCard?.word
-
-  // 卡片出现后自动朗读一遍；需要重听时点喇叭按钮即可。
-  useEffect(() => {
-    if (randomCardWord) pronounce(randomCardWord)
-    return stopPronunciation
-  }, [randomCardWord])
 
   const saveProgress = (nextFavorites: Set<string>, nextStages: Record<string, Stage>) => {
     void setSetting(STORAGE_KEY, JSON.stringify({ favorites: [...nextFavorites], stages: nextStages, updatedAt: Date.now() } satisfies VocabularyProgress)).then(syncQuiet)
