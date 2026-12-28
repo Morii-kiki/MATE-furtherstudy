@@ -48,6 +48,42 @@ const dueText = (timestamp: number, now: number) => {
   return days <= 1 ? '明天复习' : `${days} 天后复习`
 }
 
+function WrongOptions({ question }: { question: WrongQuestion }) {
+  const options = question.options || []
+  if (!options.length) return null
+  const answer = (question.answer || '').trim()
+  const lastWrong = (question.lastWrongAnswer || '').trim()
+  const correctLetter = /^[A-D]$/.test(answer) ? answer : ''
+  const wrongLetter = /^[A-D]$/.test(lastWrong) ? lastWrong : ''
+  return <div className="mb-4">
+    <span className="text-xs text-slate-400">选项（红：错选 / 绿：正确）</span>
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      {options.map((option, index) => {
+        const key = String.fromCharCode(65 + index)
+        const isCorrect = key === correctLetter || (!correctLetter && option.trim() === answer)
+        const isWrong = !isCorrect && (key === wrongLetter || (!wrongLetter && option.trim() === lastWrong))
+        return <div key={key} className={clsx('flex items-start gap-2.5 rounded-lg border px-3 py-2 text-sm leading-6',
+          isCorrect ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : isWrong ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-slate-200 bg-white text-slate-600')}>
+          <b className={clsx('shrink-0', isCorrect ? 'text-emerald-700' : isWrong ? 'text-rose-600' : 'text-slate-400')}>{key}</b>
+          <span>{option}</span>
+        </div>
+      })}
+    </div>
+  </div>
+}
+
+function askAiTeacherLink(question: WrongQuestion) {
+  const lines = ['请按语文答题思路讲解这道题，先讲思路，不要直接给答案。', `题目：${question.question}`]
+  if (question.options?.length) lines.push(`选项：${question.options.map((option, index) => `${'ABCD'[index]}. ${option}`).join('；')}`)
+  if (question.lastWrongAnswer) lines.push(`我的错答：${question.lastWrongAnswer}`)
+  lines.push(`正确答案：${question.answer || '见原卷答案'}`)
+  if (question.sourceYear) lines.push(`来源：${question.sourceYear} 真题 · 第 ${question.sourceQuestionNo} 题`)
+  const topicKey = question.id !== undefined
+    ? `q-${question.id}`
+    : `q-${question.sourceYear || ''}-${question.sourceQuestionNo || ''}-${question.question.slice(0, 60)}`
+  return `/ai-teacher?subject=chinese&topic=${encodeURIComponent(topicKey)}&q=${encodeURIComponent(lines.join('\n'))}`
+}
+
 function MasteryBar({ question, compact = false }: { question: WrongQuestion; compact?: boolean }) {
   const score = getMasteryScore(question)
   const color = score >= 80 ? 'bg-emerald-500' : score >= 55 ? 'bg-blue-500' : score >= 25 ? 'bg-amber-500' : 'bg-rose-500'
@@ -376,15 +412,29 @@ export default function WrongBook() {
   const maxDayReviews = Math.max(1, ...daySeries.map((day) => day.total))
   const outcomeCounts = (Object.keys(RATING_META) as WrongReviewRating[]).map((rating) => ({ rating, count: reviews.filter((review) => review.rating === rating).length }))
 
+  const renderExpanded = (question: WrongQuestion) => <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-5 md:pl-[84px]">
+    {question.sourceYear && <div className="mb-3 text-xs font-semibold text-amber-700">{question.sourceYear} 真题 · 第 {question.sourceQuestionNo} 题</div>}
+    <p className="mb-3 whitespace-pre-line text-sm font-medium leading-6 text-slate-800">{question.question}</p>
+    <WrongOptions question={question} />
+    <div className="grid gap-4 lg:grid-cols-2"><div><span className="text-xs text-slate-400">参考答案</span><p className="mt-1 whitespace-pre-line text-sm font-semibold leading-6 text-emerald-700">{question.answer || '暂无结构化答案'}</p>{question.lastWrongAnswer && <p className="mt-3 text-xs text-rose-500">练习时错误答案：{question.lastWrongAnswer}</p>}</div>{question.analysis && <div><span className="text-xs text-slate-400">解析</span><p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{question.analysis}</p></div>}</div>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+      {question.subject === 'chinese' && <Link to={askAiTeacherLink(question)} className="inline-flex min-h-8 items-center rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]">问 AI 老师讲这题 →</Link>}
+      <button onClick={() => removeQuestion(question)} onBlur={() => setTimeout(() => setRemoveConfirmId(null), 150)} className={clsx('rounded-lg px-3 py-2 text-xs font-medium transition', removeConfirmId === question.id ? 'bg-rose-600 text-white' : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600')}>{removeConfirmId === question.id ? '再次点击确认移除' : '从错题本移除'}</button>
+    </div>
+  </div>
+
   return (
     <Page width="wide" className="space-y-6">
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-        <nav aria-label="错题学科" className="flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex flex-col items-start gap-3">
+          {chosen === 'chinese' && <Link to="/study?subject=chinese" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d8e3e8] bg-white px-3 text-sm font-semibold text-[#245476] transition hover:bg-[#e3eef2]">← 返回语文学习中心</Link>}
+          <nav aria-label="错题学科" className="flex flex-wrap items-center gap-2 text-sm">
             {[undefined,...courses].map(id=><Link key={id??'all'} to={id?'/wrongbook?subject='+id:'/wrongbook'}
               aria-current={chosen===id?'page':undefined} className={chosen===id?'rounded-full bg-blue-600 px-4 py-2 text-white':'rounded-full bg-white px-4 py-2 text-slate-600'}>
               {id? labels[id]:'全部'}　{id?allQuestions.filter(q=>q.subject===id).length:allQuestions.length}
             </Link>)}
           </nav>
+        </div>
         <nav className="inline-flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="错题本视图">
           {[{ value: 'today' as const, label: '今日复习' }, { value: 'library' as const, label: '全部错题' }, { value: 'insights' as const, label: '效果分析' }].map((item) => <button key={item.value} type="button" onClick={() => setView(item.value)} className={clsx('h-9 rounded-lg px-4 text-sm font-medium transition', view === item.value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900')}>{item.label}</button>)}
         </nav>
@@ -422,7 +472,7 @@ export default function WrongBook() {
       {view === 'library' && (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
           <div className="border-b border-slate-100 p-5 md:p-6"><div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="font-semibold text-slate-950">全部错题</h2><p className="mt-1 text-xs text-slate-400">搜索、筛选并随时发起单题复习。</p></div><div className="flex flex-col gap-2 sm:flex-row"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题目、答案或标签" className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:shadow-[var(--focus-ring)] sm:w-64" /></div></div><div className="mt-4 flex flex-wrap gap-2">{([{ value: 'all', label: `全部 ${wrongQuestions.length}` }, { value: 'due', label: `已到期 ${dueQuestions.length}` }, { value: 'weak', label: `薄弱 ${wrongQuestions.filter((question) => getMasteryScore(question) < 55).length}` }, { value: 'stable', label: `稳定掌握 ${stableQuestions.length}` }] as const).map((item) => <button key={item.value} onClick={() => setLibraryFilter(item.value)} className={clsx('rounded-full px-3 py-1.5 text-xs font-medium transition', libraryFilter === item.value ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}</div></div>
-          {libraryQuestions.length ? <div className="divide-y divide-slate-100">{libraryQuestions.map((question) => { const open = expandedId === question.id; return <div key={question.id}><div className="flex items-center gap-4 px-5 py-4 md:px-6"><SubjectMark subject={question.subject} /><button className="min-w-0 flex-1 text-left" onClick={() => setExpandedId(open ? null : question.id!)}><p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{question.question}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]"><span className={question.nextReviewAt <= now ? 'text-rose-600' : 'text-slate-400'}>{dueText(question.nextReviewAt, now)}</span><span className="text-slate-300">·</span><span className="text-slate-400">复习 {question.reviewCount} 次</span>{question.lastReviewRating && <><span className="text-slate-300">·</span><span className="text-slate-400">上次：{RATING_META[question.lastReviewRating].label}</span></>}</div></button><div className="hidden md:block"><MasteryBar question={question} compact /></div><Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button><button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button></div>{open && <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-5 md:pl-[84px]"><div className="grid gap-4 lg:grid-cols-2"><div><span className="text-xs text-slate-400">参考答案</span><p className="mt-1 whitespace-pre-line text-sm font-semibold leading-6 text-emerald-700">{question.answer || '暂无结构化答案'}</p>{question.lastWrongAnswer && <p className="mt-3 text-xs text-rose-500">练习时错误答案：{question.lastWrongAnswer}</p>}</div>{question.analysis && <div><span className="text-xs text-slate-400">解析</span><p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{question.analysis}</p></div>}</div><div className="mt-4 flex justify-end"><button onClick={() => removeQuestion(question)} onBlur={() => setTimeout(() => setRemoveConfirmId(null), 150)} className={clsx('rounded-lg px-3 py-2 text-xs font-medium transition', removeConfirmId === question.id ? 'bg-rose-600 text-white' : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600')}>{removeConfirmId === question.id ? '再次点击确认移除' : '从错题本移除'}</button></div></div>}</div>})}</div> : <div className="px-6 py-16 text-center"><div className="text-3xl">⌕</div><h3 className="mt-3 font-semibold text-slate-900">{wrongQuestions.length ? '没有符合条件的错题':'还没有错题'}</h3><p className="mt-1 text-sm text-slate-400">试试调整搜索词或筛选条件。</p></div>}
+          {libraryQuestions.length ? <div className="divide-y divide-slate-100">{libraryQuestions.map((question) => { const open = expandedId === question.id; return <div key={question.id}><div className="flex items-center gap-4 px-5 py-4 md:px-6"><SubjectMark subject={question.subject} /><button className="min-w-0 flex-1 text-left" onClick={() => setExpandedId(open ? null : question.id!)}><p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{question.question}</p><div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]"><span className={question.nextReviewAt <= now ? 'text-rose-600' : 'text-slate-400'}>{dueText(question.nextReviewAt, now)}</span><span className="text-slate-300">·</span><span className="text-slate-400">复习 {question.reviewCount} 次</span>{question.sourceYear && <><span className="text-slate-300">·</span><span className="font-medium text-amber-700">{question.sourceYear} 真题 · 第 {question.sourceQuestionNo} 题</span></>}{question.lastReviewRating && <><span className="text-slate-300">·</span><span className="text-slate-400">上次：{RATING_META[question.lastReviewRating].label}</span></>}</div></button><div className="hidden md:block"><MasteryBar question={question} compact /></div><Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button><button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button></div>{open && renderExpanded(question)}</div>})}</div> : <div className="px-6 py-16 text-center"><div className="text-3xl">⌕</div><h3 className="mt-3 font-semibold text-slate-900">{wrongQuestions.length ? '没有符合条件的错题':'还没有错题'}</h3><p className="mt-1 text-sm text-slate-400">试试调整搜索词或筛选条件。</p></div>}
         </section>
       )}
 

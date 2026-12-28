@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { selectedCourse, labels } from "../utils/courses";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { db } from "../db/db";
 import type {
   AiChannel,
@@ -21,6 +21,7 @@ import {
 } from "../utils/aiTeacher";
 import { isLoggedIn } from "../utils/sync";
 import { useAdaptiveViewport } from "../utils/adaptiveViewportContext";
+import "./aiTeacherZh.css";
 
 const SUBJECTS = [
   { value: "auto" as const, label: "自动识别" },
@@ -32,6 +33,28 @@ const CHANNELS = [
   { value: "official" as const, label: "官方 API" },
   { value: "user" as const, label: "个人 API" },
 ];
+
+const ZH_AI_MEMORY_KEY = "mate-zh-ai-memory-v1";
+type ZhAiMemory = {
+  activeId: string;
+  text: string;
+  scrollTop: number;
+  subject: AiSubject;
+  channel: AiChannel;
+  sidebarCollapsed: boolean;
+};
+const loadZhAiMemory = (): ZhAiMemory | null => {
+  try {
+    const raw = localStorage.getItem(ZH_AI_MEMORY_KEY);
+    return raw ? (JSON.parse(raw) as ZhAiMemory) : null;
+  } catch { return null; }
+};
+const saveZhAiMemory = (patch: Partial<ZhAiMemory>) => {
+  try {
+    const prev = loadZhAiMemory() || { activeId: "", text: "", scrollTop: 0, subject: "auto" as AiSubject, channel: "official" as AiChannel, sidebarCollapsed: false };
+    localStorage.setItem(ZH_AI_MEMORY_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch { /* storage unavailable */ }
+};
 
 const newConversation = async (subject: AiSubject, channel: AiChannel) => {
   const now = Date.now();
@@ -48,16 +71,25 @@ const newConversation = async (subject: AiSubject, channel: AiChannel) => {
 };
 
 export default function AITeacher() {
-  const scope=selectedCourse(useLocation().search)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const scope=selectedCourse(location.search)
+  const isChineseScope = scope === "chinese"
+  const initialZhMemoryRef = useRef(isChineseScope ? loadZhAiMemory() : null)
+  const urlParams = new URLSearchParams(location.search)
+  const prefill = isChineseScope ? urlParams.get("q") || "" : ""
+  const zhTopicKey = isChineseScope ? urlParams.get("topic") || "" : ""
+  const appliedPrefillRef = useRef(prefill)
   const saved = useLiveQuery(
     () => db.aiConversations.orderBy("updatedAt").reverse().toArray(),
     [],
     [],
   );
   const conversations = scope ? saved.filter(x=>x.subject===scope) : saved
-  const [activeId, setActiveId] = useState("");
-  const active =
-    conversations.find((item) => item.id === activeId) || conversations[0];
+  const [activeId, setActiveId] = useState(() => initialZhMemoryRef.current?.activeId || "");
+  const active = isChineseScope
+    ? conversations.find((item) => item.id === activeId)
+    : conversations.find((item) => item.id === activeId) || conversations[0];
   const queriedMessages = useLiveQuery(
     (): Promise<AiMessage[]> =>
       active
@@ -73,7 +105,7 @@ export default function AITeacher() {
   const [channel, setChannel] = useState<AiChannel>(() =>
     getPreferredAiChannel(),
   );
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => prefill || initialZhMemoryRef.current?.text || "");
   const [images, setImages] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -82,10 +114,14 @@ export default function AITeacher() {
   );
   const [serviceError, setServiceError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => Boolean(initialZhMemoryRef.current?.sidebarCollapsed));
+  const [zhSearch, setZhSearch] = useState("");
   const shortViewport = useAdaptiveViewport().height < 500;
   const fileRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
+  const pendingScrollRef = useRef<number | null>(isChineseScope ? (initialZhMemoryRef.current?.scrollTop ?? null) : null);
 
   const refreshServiceStatus = async () => {
     setServiceError("");
@@ -100,6 +136,40 @@ export default function AITeacher() {
   useEffect(() => {
     refreshServiceStatus();
   }, []);
+  useEffect(() => {
+    if (!isChineseScope || !zhTopicKey) return;
+    let active = true;
+    void db.aiConversations.toArray().then((all) => {
+      if (!active) return;
+      const existing = all.find((item) => item.kind === "topic" && item.topicKey === zhTopicKey && item.subject === "chinese");
+      if (existing) {
+        setActiveId(existing.id);
+        setText("");
+        appliedPrefillRef.current = "";
+        saveZhAiMemory({ activeId: existing.id, text: "" });
+      } else {
+        setActiveId("");
+        saveZhAiMemory({ activeId: "" });
+      }
+    });
+    return () => { active = false; };
+  }, [isChineseScope, zhTopicKey]);
+  useEffect(() => {
+    const value = isChineseScope ? new URLSearchParams(location.search).get("q") || "" : "";
+    if (value && value !== appliedPrefillRef.current) {
+      appliedPrefillRef.current = value;
+      setText(value);
+    }
+  }, [isChineseScope, location.search]);
+  const clearPrefill = () => {
+    if (!isChineseScope) return;
+    const params = new URLSearchParams(location.search);
+    if (!params.has("q") && !params.has("topic")) return;
+    params.delete("q");
+    params.delete("topic");
+    const qs = params.toString();
+    navigate(location.pathname + (qs ? "?" + qs : ""), { replace: true });
+  };
   useEffect(() => {
     const recover = () => {
       void db.aiMessages
@@ -121,8 +191,34 @@ export default function AITeacher() {
   }, [active]);
   useEffect(() => {
     const pane = messageScrollRef.current;
-    if (pane) pane.scrollTop = pane.scrollHeight;
+    if (!pane) return;
+    if (pendingScrollRef.current !== null) {
+      const target = pendingScrollRef.current;
+      if (target > 0 && messages.length === 0) {
+        if (!active) { pendingScrollRef.current = null; pane.scrollTop = 0; }
+        return;
+      }
+      pane.scrollTop = target;
+      pendingScrollRef.current = null;
+      return;
+    }
+    pane.scrollTop = pane.scrollHeight;
   }, [active?.id, messages.length]);
+  useEffect(() => {
+    if (!isChineseScope) return;
+    const pane = messageScrollRef.current;
+    if (!pane) return;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; saveZhAiMemory({ scrollTop: Math.round(pane.scrollTop) }); });
+    };
+    pane.addEventListener("scroll", onScroll, { passive: true });
+    return () => { pane.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); };
+  }, [isChineseScope]);
+  useEffect(() => {
+    if (isChineseScope) saveZhAiMemory({ activeId, text, channel, subject, sidebarCollapsed });
+  }, [isChineseScope, activeId, text, channel, subject, sidebarCollapsed]);
   useEffect(() => () => requestRef.current?.abort(), []);
 
   const userConfigured = hasCompleteUserAiConfig();
@@ -195,15 +291,34 @@ export default function AITeacher() {
           ? "border-amber-200 bg-amber-50 text-amber-700"
           : "border-slate-200 bg-slate-50 text-slate-600";
 
-  const create = async () =>
+  const doCreate = async () => {
+    if (isChineseScope) {
+      setActiveId("");
+      setText("");
+      setImages([]);
+      setError("");
+      saveZhAiMemory({ activeId: "", text: "", scrollTop: 0 });
+      return;
+    }
     setActiveId(await newConversation(subject, channel));
+  };
+  const create = () => {
+    if (isChineseScope && (messages.length > 0 || text.trim() || images.length)) {
+      setConfirmNew(true);
+      return;
+    }
+    void doCreate();
+  };
   const remove = async (id: string) => {
     if (sending || !confirm("确认删除这段对话及图片？")) return;
     await db.transaction("rw", db.aiConversations, db.aiMessages, async () => {
       await db.aiMessages.where("conversationId").equals(id).delete();
       await db.aiConversations.delete(id);
     });
-    if (activeId === id) setActiveId("");
+    if (activeId === id) {
+      setActiveId("");
+      if (isChineseScope) saveZhAiMemory({ activeId: "" });
+    }
   };
   const updateConversation = async (
     patch: Partial<Pick<AiConversation, "subject" | "channel">>,
@@ -243,9 +358,18 @@ export default function AITeacher() {
     }
     setSending(true);
     setError("");
+    const zhOn = (scope || subject) === "chinese";
+    const zhTitle = (() => {
+      if (zhTopicKey) {
+        const line = text.split("\n").find((item) => item.startsWith("题目：")) || text.split("\n")[0] || "";
+        return (line.replace(/^题目：/, "").trim() || "语文专题对话").slice(0, 28);
+      }
+      const first = text.split(/[。！？\n]/)[0].trim();
+      return (first || (images.length ? "图片题目" : "新对话")).slice(0, 28);
+    })();
     let conversationId = active?.id;
     if (!conversationId)
-      conversationId = await newConversation(subject, channel);
+      conversationId = await newConversation(zhOn ? "chinese" : subject, channel);
     const now = Date.now();
     const userMessage: AiMessage = {
       id: crypto.randomUUID(),
@@ -271,15 +395,19 @@ export default function AITeacher() {
         title:
           active?.title && active.title !== "新对话"
             ? active.title
-            : (userMessage.text || "图片题目").slice(0, 28),
-        subject,
+            : zhOn
+              ? zhTitle
+              : (userMessage.text || "图片题目").slice(0, 28),
+        subject: zhOn ? "chinese" : subject,
         channel,
+        ...(zhOn ? { kind: zhTopicKey ? "topic" : "free", ...(zhTopicKey ? { topicKey: zhTopicKey, topicSummary: zhTitle } : {}) } : {}),
         updatedAt: now,
       });
     });
     setActiveId(conversationId);
     setText("");
     setImages([]);
+    clearPrefill();
     const controller = new AbortController();
     requestRef.current = controller;
     try {
@@ -377,9 +505,49 @@ export default function AITeacher() {
       )}
     </>
   );
+  const chineseMode = (scope || subject) === "chinese";
+  const zhQueryLower = zhSearch.trim().toLowerCase();
+  const matchesZh = (conversation: AiConversation) => !zhQueryLower
+    || `${conversation.title} ${conversation.topicSummary || ''} ${conversation.kind === 'topic' ? '专题对话 专题' : '自由对话 自由'}`.toLowerCase().includes(zhQueryLower);
+  const zhHistory = conversations.filter((item) => item.id !== active?.id && matchesZh(item));
+  const renderZhItem = (conversation: AiConversation, isCurrent: boolean) => (
+    <div key={conversation.id} className={`group mb-1 flex items-center rounded-lg ${isCurrent ? 'bg-white shadow-sm ring-1 ring-blue-200' : 'hover:bg-white/70'}`}>
+      <button onClick={() => setActiveId(conversation.id)} className="min-w-0 flex-1 px-3 py-3 text-left">
+        <span className="block truncate text-sm font-medium text-slate-800">{conversation.title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+          <span className={`zh-ai-kind ${conversation.kind === 'topic' ? 'topic' : 'free'}`}>{conversation.kind === 'topic' ? '专题对话' : '自由对话'}</span>
+          <span>{conversation.channel === "official" ? "官方" : "个人 API"}</span>
+        </span>
+      </button>
+      <button aria-label="删除对话" onClick={() => remove(conversation.id)} className="mr-2 rounded px-2 py-1 text-xs text-slate-300 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100">删除</button>
+    </div>
+  );
   return (
-    <div className="ai-teacher-page grid h-full min-h-0 min-w-0 grid-cols-1 bg-white xl:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="ai-conversations-sidebar hidden min-h-0 flex-col border-r border-slate-200 bg-slate-50/80 xl:flex">
+    <div className={`ai-teacher-page grid h-full min-h-0 min-w-0 grid-cols-1 bg-white ${isChineseScope && sidebarCollapsed ? 'zh-ai-collapsed' : ''} ${isChineseScope ? 'zh-ai-scope' : ''}`}>
+      <aside className={`ai-conversations-sidebar hidden min-h-0 flex-col border-r border-slate-200 bg-slate-50/80 xl:flex ${isChineseScope ? 'zh-ai-sidebar' : ''}`}>
+        {isChineseScope ? (sidebarCollapsed ? (
+          <div className="zh-ai-rail">
+            <button type="button" className="zh-ai-rail-btn" aria-label="展开侧边栏" title="展开侧边栏" onClick={() => setSidebarCollapsed(false)}>»</button>
+          </div>
+        ) : <>
+          <div className="border-b border-slate-200 p-3">
+            <div className="flex items-center gap-2">
+              <Button className="min-w-0 flex-1" onClick={create}>+ 新建对话</Button>
+              <button type="button" className="zh-ai-collapse-btn" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setSidebarCollapsed(true)}>«</button>
+            </div>
+            <input aria-label="搜索历史对话" value={zhSearch} onChange={(event) => setZhSearch(event.target.value)} placeholder="搜索标题、题目摘要、类型…" className="zh-ai-search" />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {active && matchesZh(active) && <div className="mb-3">
+              <div className="zh-ai-group-label">当前对话</div>
+              {renderZhItem(active, true)}
+            </div>}
+            <div className="zh-ai-group-label">历史对话（{zhHistory.length}）</div>
+            {zhHistory.length ? zhHistory.map((item) => renderZhItem(item, false)) : <p className="zh-ai-empty">{zhSearch ? '没有匹配的对话' : '还没有历史对话'}</p>}
+          </div>
+          <div className="border-t border-slate-200 p-3 text-xs leading-5 text-slate-400">当前只保留一个进行中的会话；点「新建对话」后旧对话归档到历史，可随时点开查看或续聊。</div>
+        </>) : (
+          <>
         <div className="border-b border-slate-200 p-4">
           <Button className="w-full" onClick={create}>
             + 新建对话
@@ -423,6 +591,8 @@ export default function AITeacher() {
             API 设置
           </Link>
         </div>
+          </>
+        )}
       </aside>
 
       <main className="flex min-h-0 min-w-0 flex-col bg-canvas">
@@ -476,17 +646,25 @@ export default function AITeacher() {
             {messages.length === 0 && (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 @min-[640px]:p-8">
                 <h2 className="mt-2 text-xl font-bold text-slate-950 @min-[640px]:text-2xl">
-                  这道题哪里没看懂？
+                  {chineseMode ? "哪一段读不懂？" : "这道题哪里没看懂？"}
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-slate-500">
-                  输入问题，或上传题目和解题过程。
+                  {chineseMode ? "输入诗句、文言句或作文题目，也可以上传原文与作答。" : "输入问题，或上传题目和解题过程。"}
                 </p>
                 <div className="mt-5 grid gap-3 @min-[640px]:grid-cols-3">
-                  {[
-                    scope==='chinese'?'这句古文怎么断句？':scope==='english'?'帮我分析这个长句':'分析这道题的考点',
-                    scope==='chinese'?'解释这个文言实词':scope==='math'?'检查我的推导过程':'帮我修改英语作文',
-                    "只给提示，先别公布答案",
-                  ].map((prompt) => (
+                  {(chineseMode
+                    ? [
+                        "这句古文怎么断句？",
+                        "解释这个文言实词和用法",
+                        "翻译这句话并标出采分点",
+                        "分析表现手法与作文立意",
+                        "只给提示，先别公布答案",
+                      ]
+                    : [
+                        scope==='english'?'帮我分析这个长句':'分析这道题的考点',
+                        scope==='math'?'检查我的推导过程':'帮我修改英语作文',
+                        "只给提示，先别公布答案",
+                      ]).map((prompt) => (
                     <button
                       key={prompt}
                       onClick={() => setText(prompt)}
@@ -663,6 +841,19 @@ export default function AITeacher() {
               </div>
             </section>
           </div>
+        </Dialog>
+      )}
+      {confirmNew && (
+        <Dialog
+          title="结束本次对话并保存到历史？"
+          description="当前对话会归档进侧边栏历史列表，可随时点开查看、续聊或删除；随后开启一个干净的当前会话。"
+          onClose={() => setConfirmNew(false)}
+          footer={<>
+            <Button variant="secondary" onClick={() => setConfirmNew(false)}>取消</Button>
+            <Button onClick={() => { setConfirmNew(false); void doCreate(); }}>结束并新建</Button>
+          </>}
+        >
+          <p className="text-sm leading-6 text-slate-500">当前对话内容已保存在本机，不会丢失。</p>
         </Dialog>
       )}
     </div>

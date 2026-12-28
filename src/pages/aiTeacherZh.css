@@ -1,0 +1,77 @@
+/* 语文 B 区 · AI 老师侧边栏局部样式（仅 subject=chinese 生效，不改全局样式） */
+.ai-teacher-page.zh-ai-scope {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1280px) {
+  .ai-teacher-page.zh-ai-scope { grid-template-columns: 260px minmax(0, 1fr); }
+  .ai-teacher-page.zh-ai-scope.zh-ai-collapsed { grid-template-columns: 48px minmax(0, 1fr); }
+}
+.zh-ai-sidebar .zh-ai-collapse-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-height: 44px;
+  flex: none;
+  border: 1px solid #d8e3e8;
+  border-radius: 8px;
+  background: #fff;
+  color: #245476;
+  font-size: 16px;
+  font-weight: 700;
+}
+.zh-ai-sidebar .zh-ai-collapse-btn:hover { background: #e3eef2; }
+.zh-ai-sidebar .zh-ai-search {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 0 10px;
+  border: 1px solid #d8e3e8;
+  border-radius: 8px;
+  background: #fff;
+  color: #182c45;
+  font-size: 12.5px;
+  outline: none;
+}
+.zh-ai-sidebar .zh-ai-search:focus { border-color: #245476; box-shadow: 0 0 0 2px #e3eef2; }
+.zh-ai-sidebar .zh-ai-group-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: #64748b;
+}
+.zh-ai-sidebar .zh-ai-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+.zh-ai-sidebar .zh-ai-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.zh-ai-sidebar .zh-ai-kind.topic { background: #e3eef2; color: #245476; }
+.zh-ai-sidebar .zh-ai-kind.free { background: #f1f5f9; color: #506078; }
+.zh-ai-sidebar .zh-ai-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 0;
+}
+.zh-ai-sidebar .zh-ai-rail-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 44px;
+  border: 1px solid #d8e3e8;
+  border-radius: 8px;
+  background: #fff;
+  color: #245476;
+  font-size: 18px;
+  font-weight: 700;
+}
+.zh-ai-sidebar .zh-ai-rail-btn:hover { background: #e3eef2; }
