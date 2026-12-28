@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import type { Subject } from '../db/types'
+import type { ExamResult, Subject } from '../db/types'
 import { HISTORICAL_PAPERS, papersBySubject, type HistoricalPaper } from '../data/papers'
 import { examResponse, QUESTION_KIND_LABELS, type ExamQuestionKind, type ExamQuestionSpec, type ExamResponse, type MathResponse } from '../data/examResponses'
 import { ENGLISH_PAPER_STRUCTURES } from '../data/englishPaperStructure'
+import { flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { draftReceipt, pendingServerDraft, attemptQuestionMap, defaultQuestionMap, elapsedExamMinutes, ensureAssetQuestions, legacyChoiceNumbersForAttempt, mergeSubmittedFeedback, optionsForKind, questionKindsForSubject, questionResponseAnswered, remainingSeconds, shouldUpgradeLegacyEnglish, unansweredQuestions, type ExamAttempt } from '../utils/examAttempt'
 import { initXp } from '../store/appStore'
 import { XP } from '../utils/xp'
 import { unlockAchievement } from '../utils/achievements'
 import { getSyncStatus, isLoggedIn, SYNC_CHANGED_EVENT, syncQuiet } from '../utils/sync'
+import { isUiMotionReduced } from '../utils/uiMotion'
 import { todayStr } from '../utils/date'
 import AnswerEditor from '../components/exam/AnswerEditor'
 import { Dialog } from '../components/ui'
@@ -23,6 +25,34 @@ const subjectName = (subject: Subject) => subject === 'english' ? '英语' : '�
 const formatTime = (seconds: number) => [Math.floor(seconds / 3600), Math.floor(seconds % 3600 / 60), seconds % 60].map(part => String(part).padStart(2, '0')).join(':')
 const button = 'min-h-11 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 hover:border-blue-300 disabled:opacity-40'
 const primary = 'min-h-11 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-40'
+
+type PdfState = 'checking' | 'ready' | 'missing'
+type PaperStatus =
+  | { kind: 'new' }
+  | { kind: 'doing'; attempt: ExamAttempt; answered: number; total: number; remaining: number }
+  | { kind: 'submitted'; attempt: ExamAttempt }
+  | { kind: 'scored'; attempt?: ExamAttempt; result: ExamResult }
+
+const probePdf = async (url: string): Promise<boolean> => {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' })
+    return res.ok && /pdf/i.test(res.headers.get('content-type') || '')
+  } catch { return false }
+}
+
+const paperStatusOf = (paper: HistoricalPaper, attempts: ExamAttempt[], history: ExamResult[]): PaperStatus => {
+  const mine = attempts.filter(attempt => attempt.paperId === paper.id)
+  const ongoing = mine.filter(attempt => !attempt.submittedAt).sort((a, b) => (b.updatedAt || b.startedAt) - (a.updatedAt || a.startedAt))[0]
+  if (ongoing) {
+    const map = attemptQuestionMap(paper, ongoing)
+    return { kind: 'doing', attempt: ongoing, answered: map.filter(question => questionResponseAnswered(question, ongoing.answers?.[String(question.number)])).length, total: map.length, remaining: remainingSeconds(ongoing.endsAt) }
+  }
+  const submitted = mine.filter(attempt => attempt.submittedAt).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))[0]
+  const results = history.filter(result => result.subject === paper.subject && (result.attemptId ? mine.some(attempt => attempt.id === result.attemptId) || result.attemptId === submitted?.id : result.title === paper.title)).sort((a, b) => b.createdAt - a.createdAt)
+  const result = submitted ? results.find(item => item.attemptId === submitted.id) || results.find(item => !item.attemptId) : results[0]
+  if (submitted) return result ? { kind: 'scored', attempt: submitted, result } : { kind: 'submitted', attempt: submitted }
+  return results[0] ? { kind: 'scored', result: results[0] } : { kind: 'new' }
+}
 
 export default function Exam() {
   const [params] = useSearchParams()
@@ -60,6 +90,9 @@ export default function Exam() {
   const serverAttemptRef = useRef(serverAttempt)
   serverAttemptRef.current = serverAttempt
   const [serverSave, setServerSave] = useState<'saved' | 'saving' | 'error'>('saved')
+  const [paperPdfStates, setPaperPdfStates] = useState<Record<string, PdfState>>({})
+  const [readingPdfState, setReadingPdfState] = useState<PdfState>('checking')
+  const [pdfCheckNonce, setPdfCheckNonce] = useState(0)
   const serverSession = useRef<{ id: string; revision: number } | null>(null)
   const serverChain = useRef<Promise<unknown>>(Promise.resolve())
   const lastTimeoutSubmit = useRef(0)
@@ -72,6 +105,8 @@ export default function Exam() {
   const submitting = useRef(false)
   const beginning = useRef(false)
   const scoring = useRef(false)
+  const choiceCardRef = useRef<HTMLDivElement>(null)
+  const choiceMotion = useRef<{ animations: Animation[]; pending?: () => void }>({ animations: [] })
   const saveSequence = useRef(0)
   const phaseRef = useRef(phase)
   phaseRef.current = phase
@@ -93,6 +128,10 @@ export default function Exam() {
   const answeredCount = questionMap.length - unanswered.length
   const elapsedMinutes = elapsedExamMinutes(startedAt, endsAt, submittedAt)
   const papers = papersBySubject(subject)
+  const checkedPaperCount = papers.filter(paper => paperPdfStates[paper.id] === 'ready').length
+  const pdfProbeDone = papers.every(paper => paperPdfStates[paper.id] && paperPdfStates[paper.id] !== 'checking')
+  const selectedPdfState = paperPdfStates[selectedPaper.id] || 'checking'
+  const paperCountLabel = !pdfProbeDone ? `${papers.length} 套 · 正在检查原卷…` : checkedPaperCount === papers.length ? `${papers.length} 套 · 含解析 PDF` : checkedPaperCount === 0 ? `${papers.length} 套 · 暂无可打开原卷（0 / ${papers.length}）` : `${papers.length} 套 · 原卷可打开 ${checkedPaperCount} / ${papers.length}`
   const recentHistory = [...history].sort((a, b) => b.createdAt - a.createdAt).slice(0, 8)
   const availableProfile = catalog.find(profile => profile.paperId === selectedPaper.id)
   const isLibrary = phase === 'library'
@@ -128,6 +167,39 @@ export default function Exam() {
     const changed = () => setSyncStatus(getSyncStatus())
     window.addEventListener(SYNC_CHANGED_EVENT, changed)
     return () => window.removeEventListener(SYNC_CHANGED_EVENT, changed)
+  }, [])
+  const inWorkspace = phase === 'doing' || phase === 'review' || phase === 'result'
+  const shownPdfUrl = phase === 'result' ? selectedPaper.answerUrl : selectedPaper.paperUrl
+  useEffect(() => {
+    let cancelled = false
+    const list = papersBySubject(subject)
+    setPaperPdfStates(Object.fromEntries(list.map(paper => [paper.id, 'checking' as PdfState])))
+    for (const paper of list) void probePdf(paper.paperUrl).then(ready => {
+      if (!cancelled) setPaperPdfStates(prev => ({ ...prev, [paper.id]: ready ? 'ready' : 'missing' }))
+    })
+    return () => { cancelled = true }
+  }, [subject])
+  useEffect(() => {
+    if (!inWorkspace) return
+    let cancelled = false
+    setReadingPdfState('checking')
+    void probePdf(shownPdfUrl).then(ready => { if (!cancelled) setReadingPdfState(ready ? 'ready' : 'missing') })
+    return () => { cancelled = true }
+  }, [inWorkspace, shownPdfUrl, pdfCheckNonce])
+  useEffect(() => {
+    if (phase === 'library') return
+    const motion = choiceMotion.current
+    motion.animations.forEach(animation => animation.cancel())
+    motion.animations = []
+    const pending = motion.pending
+    motion.pending = undefined
+    pending?.()
+  }, [phase])
+  useEffect(() => () => {
+    const motion = choiceMotion.current
+    motion.animations.forEach(animation => animation.cancel())
+    motion.animations = []
+    motion.pending = undefined
   }, [])
   useEffect(() => {
     if (!attemptId || !['doing', 'review', 'result'].includes(phase)) return
@@ -266,7 +338,53 @@ export default function Exam() {
     return () => { document.removeEventListener('visibilitychange', persist); window.removeEventListener('pagehide', pageHide); window.removeEventListener('beforeunload', beforeUnload) }
   }, [phase, flush])
 
-  const choosePaper = (paper: HistoricalPaper) => { setSelectedPaper(paper); setQuestionMap(defaultQuestionMap(paper)); setCurrent(1) }
+  const cancelChoiceMotion = (commitPending: 'flush' | 'async' | false = false) => {
+    const motion = choiceMotion.current
+    const pending = motion.pending
+    motion.pending = undefined
+    motion.animations.forEach(animation => animation.cancel())
+    motion.animations = []
+    if (choiceCardRef.current?.parentElement) choiceCardRef.current.parentElement.style.overflowX = ''
+    if (pending) {
+      if (commitPending === 'flush') flushSync(pending)
+      else if (commitPending === 'async') pending()
+    }
+  }
+  const choosePaper = (paper: HistoricalPaper) => {
+    const commit = () => { setSelectedPaper(paper); setQuestionMap(defaultQuestionMap(paper)); setCurrent(1) }
+    const card = choiceCardRef.current
+    if (paper.id === selectedPaper.id) { cancelChoiceMotion(); commit(); return }
+    cancelChoiceMotion('flush')
+    if (!card || typeof card.animate !== 'function' || isUiMotionReduced() || document.hidden) { commit(); return }
+    const host = card.parentElement
+    if (host) host.style.overflowX = 'clip'
+    // 与页面转场同款：离开 190ms；再从右侧 60px / 缩放 .925 / 透明度 .16 进入 380ms（UI 规范第 6 页）。
+    const out = card.animate([
+      { opacity: 1, transform: 'translateX(0) scale(1)' },
+      { opacity: 0, transform: 'translateX(-28.8px) scale(.975)' },
+    ], { duration: 190, easing: 'ease-in-out', fill: 'forwards' })
+    choiceMotion.current = { animations: [out], pending: commit }
+    out.finished.then(() => {
+      if (choiceMotion.current.animations[0] !== out) return
+      out.cancel()
+      choiceMotion.current.pending = undefined
+      flushSync(commit)
+      const enter = card.animate([
+        { opacity: .16, transform: 'translateX(60px) scale(.925)' },
+        { opacity: 1, transform: 'translateX(0) scale(1)' },
+      ], { duration: 380, easing: 'cubic-bezier(.2,.76,.24,1)' })
+      choiceMotion.current = { animations: [enter] }
+      enter.finished.then(() => {
+        if (choiceMotion.current.animations[0] !== enter) return
+        choiceMotion.current = { animations: [] }
+        if (host) host.style.overflowX = ''
+      }, () => {})
+    }, () => {})
+  }
+  const recheckPaperPdf = (paper: HistoricalPaper) => {
+    setPaperPdfStates(prev => ({ ...prev, [paper.id]: 'checking' }))
+    void probePdf(paper.paperUrl).then(ready => setPaperPdfStates(prev => ({ ...prev, [paper.id]: ready ? 'ready' : 'missing' })))
+  }
   const resumeServer = async (id: string, cached?: ExamAttempt) => {
     if (submitting.current || beginning.current) return
     setError('')
@@ -305,6 +423,7 @@ export default function Exam() {
   }
   const begin = async () => {
     if (beginning.current) return
+    if (selectedPdfState !== 'ready') { setError(selectedPdfState === 'checking' ? '正在检查原卷 PDF，请稍候再开始。' : '原卷 PDF 尚未挂载，暂时不能开始计时。补齐原卷后点「重新检测原卷」。'); return }
     beginning.current = true; setError('')
     const now = Date.now(), id = `${selectedPaper.id}-${now}-${crypto.randomUUID().slice(0, 8)}`, deadline = now + selectedPaper.durationMinutes * 60_000, first = questionMap[0].number
     try {
@@ -399,10 +518,11 @@ export default function Exam() {
 
   if (phase === 'doing' || phase === 'review' || phase === 'result') {
     const result = phase === 'result', currentIndex = questionMap.findIndex(question => question.number === current)
+    const pdfKind = result ? '答案解析' : '原卷'
     return <div data-testid="exam-workspace" className="exam-workspace adaptive-fullscreen fixed inset-0 z-50 flex min-w-0 flex-col bg-slate-100 text-slate-900"><header className="exam-workspace-header flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 sm:px-5"><div className="flex min-w-0 flex-1 basis-full items-center gap-3 sm:basis-auto"><button onClick={() => result ? setPhase('library') : void exitExam()} className="min-h-11 shrink-0 px-1 text-xs text-slate-500">{result ? '返回真题库' : '保存并退出'}</button><div className="min-w-0"><h1 className="truncate text-sm font-semibold">{selectedPaper.title}</h1><p className="exam-workspace-subtitle mt-1 text-[11px] text-slate-400">{result ? serverAttempt ? '服务器已交卷 · 规则判分 + AI 参考评分' : '已交卷 · 对照解析自主核分' : `${selectedPaper.durationMinutes} 分钟 · 原卷 + 电子答卷`}</p></div></div><div className="ml-auto flex shrink-0 items-center gap-2">{!result && <button onClick={() => setShowTimer(!showTimer)} aria-label="显示或隐藏倒计时" className={`min-h-11 rounded-xl px-3 py-2 font-mono text-sm tabular-nums ${secondsLeft <= 300 ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-600'}`}>{showTimer || secondsLeft <= 300 ? formatTime(secondsLeft) : '显示时间'}</button>}{!result && <button data-testid="exam-submit" onClick={() => setPhase('review')} className={primary}>检查并交卷</button>}</div></header>
       <div className="exam-save-strip flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 text-[11px] sm:px-5"><span data-testid="exam-save-status" role="status" className={saveState === 'error' ? 'text-red-600' : 'text-slate-500'}>{saveLabel}</span><div className="flex flex-wrap gap-x-3 gap-y-1">{(saveState === 'error' || serverSave === 'error') && <button onClick={() => void flush().catch(() => {})} className="text-red-600 underline">重试保存</button>}<span className="text-slate-400">已答 {answeredCount}/{questionMap.length} · 标记 {marks.size}</span></div></div>{error && <div role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-xs text-red-700">{error}</div>}
       <div className="exam-mobile-tabs flex shrink-0 gap-2 border-b border-slate-200 bg-white p-2 lg:hidden" role="group" aria-label="考试工作区" onKeyDown={changeWorkspaceTab}><button data-testid="exam-paper-tab" id="exam-paper-tab" aria-pressed={mobileTab === 'paper'} aria-controls="exam-paper-panel" onClick={() => setMobileTab('paper')} className={`min-h-11 min-w-0 flex-1 rounded-lg p-2 text-xs ${mobileTab === 'paper' ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-500'}`}>{result ? '答案解析' : '原卷 / 材料'}</button><button data-testid="exam-answer-tab" id="exam-answer-tab" aria-pressed={mobileTab === 'answer'} aria-controls="exam-answer-panel" onClick={() => setMobileTab('answer')} className={`min-h-11 min-w-0 flex-1 rounded-lg p-2 text-xs ${mobileTab === 'answer' ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-500'}`}>答题卡 · {activeQuestion.kind === 'writing' ? activeQuestion.label : `第 ${activeQuestion.label} 题`}</button></div>
-      <div className="flex min-h-0 flex-1"><section id="exam-paper-panel" aria-label={result ? '答案解析' : '原卷与材料'} data-active={mobileTab === 'paper'} data-testid="exam-paper-pane" className={`${mobileTab === 'paper' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col bg-slate-200/70 p-2 lg:flex lg:p-3`}><div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs"><span className="text-slate-500">{result ? '原配答案解析 · 请按原评分标准核分' : '原卷 PDF · 阅读材料与题面保持原样'}</span><div className="flex flex-wrap gap-3"><a href={result ? selectedPaper.answerUrl : selectedPaper.paperUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center font-medium text-blue-600">新窗口打开 PDF</a><button onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})} className="hidden min-h-11 text-slate-500 sm:block">专注全屏</button></div></div><p className="exam-paper-help mb-2 shrink-0 px-2 text-[11px] leading-5 text-slate-500">分屏宽度改变后，如原卷横向裁切，请在 PDF 工具栏选择“适应宽度”或缩小；系统保留当前页，不强制重载。手机内嵌 PDF 无法翻页时，请使用“新窗口打开 PDF”；切换不会清空答案。</p><iframe title={`${selectedPaper.year} 年${subjectName(selectedPaper.subject)}${result ? '答案解析' : '真题原卷'}`} src={`${result ? selectedPaper.answerUrl : selectedPaper.paperUrl}#toolbar=1&navpanes=0&view=FitH`} className="min-h-0 w-full flex-1 rounded-xl border-0 bg-white" /></section>
+      <div className="flex min-h-0 flex-1"><section id="exam-paper-panel" aria-label={result ? '答案解析' : '原卷与材料'} data-active={mobileTab === 'paper'} data-testid="exam-paper-pane" className={`${mobileTab === 'paper' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col bg-slate-200/70 p-2 lg:flex lg:p-3`}><div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs"><span className="text-slate-500">{result ? '原配答案解析 · 请按原评分标准核分' : '原卷 PDF · 阅读材料与题面保持原样'}</span><div className="flex flex-wrap gap-3">{readingPdfState === 'ready' ? <a href={result ? selectedPaper.answerUrl : selectedPaper.paperUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center font-medium text-blue-600">新窗口打开 PDF</a> : readingPdfState === 'missing' ? <span className="flex min-h-11 items-center text-slate-500">{pdfKind}未挂载</span> : null}<button onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})} className="hidden min-h-11 text-slate-500 sm:block">专注全屏</button></div></div>{readingPdfState === 'ready' && <p className="exam-paper-help mb-2 shrink-0 px-2 text-[11px] leading-5 text-slate-500">分屏宽度改变后，如原卷横向裁切，请在 PDF 工具栏选择“适应宽度”或缩小；系统保留当前页，不强制重载。手机内嵌 PDF 无法翻页时，请使用“新窗口打开 PDF”；切换不会清空答案。</p>}{readingPdfState === 'checking' ? <div role="status" className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-3 rounded-xl bg-white text-xs text-slate-500"><span aria-hidden="true" className="h-6 w-6 animate-spin rounded-full border-[3px] border-slate-200 border-t-blue-600" />正在检查{pdfKind} PDF…</div> : readingPdfState === 'ready' ? <iframe title={`${selectedPaper.year} 年${subjectName(selectedPaper.subject)}${result ? '答案解析' : '真题原卷'}`} src={`${result ? selectedPaper.answerUrl : selectedPaper.paperUrl}#toolbar=1&navpanes=0&view=FitH`} className="min-h-0 w-full flex-1 rounded-xl border-0 bg-white" /> : <div data-testid="exam-pdf-missing" className="min-h-0 w-full flex-1 overflow-y-auto rounded-xl bg-white p-3"><div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900"><span aria-hidden="true" className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-white">!</span><span><strong className="font-semibold">{pdfKind} PDF 暂未加载成功</strong>　可能是资料还没挂载。{result ? '你仍然可以在右侧查看答卷并自主核分。' : '仍可先在右侧填写答案，系统会自动保存。'}</span></div><div className="mx-auto mt-4 flex max-w-xl flex-col items-center rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center"><div aria-hidden="true" className="mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-blue-50 text-blue-600"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z" /><path d="M9 13h6" /><path d="M9 17h4" /></svg></div><h3 className="text-base font-semibold text-slate-900">这份{pdfKind} PDF 还没加载出来</h3><p className="mt-2 text-xs leading-6 text-slate-500">{selectedPaper.year} 年{subjectName(selectedPaper.subject)}{pdfKind} · 没有找到对应文件（404）</p><div className="mt-4 flex flex-wrap justify-center gap-2"><button type="button" onClick={() => setPdfCheckNonce(value => value + 1)} className={primary}>重新检测</button></div><p className="mt-4 text-[11px] leading-5 text-slate-500">如果一直打不开，请联系管理员把{pdfKind}资料挂到资料目录；{result ? '不影响你查看答卷与核分。' : '不影响你先填写答案。'}</p></div><p className="mt-3 text-center text-[11px] text-slate-500">{result ? '✓ 缺卷不会影响查看答卷与自主核分' : '✓ 已填写的答案仍会自动保存'}</p></div>}</section>
         <aside id="exam-answer-panel" aria-label="电子答卷" data-active={mobileTab === 'answer'} data-testid="exam-answer-pane" className={`${mobileTab === 'answer' ? 'flex' : 'hidden'} min-h-0 w-full min-w-0 shrink-0 flex-col border-l border-slate-200 bg-white lg:flex ${wideAnswer ? 'lg:w-[55%] xl:w-[600px]' : 'lg:w-[45%] xl:w-[480px]'}`}><div className="exam-answer-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-2"><h2 className="text-sm font-semibold">{result ? '我的电子答卷' : '电子答题工作台'}</h2><button onClick={() => setWideAnswer(!wideAnswer)} className="hidden min-h-11 text-xs text-blue-600 lg:block">{wideAnswer ? '标准宽度' : '加宽答题区'}</button></div><div data-testid="exam-answer-scroll" className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
           {result && serverAttempt && <><GradingReport key={current} attempt={serverAttempt} current={current} onChange={setServerAttempt} /><button onClick={() => void fetchServerExam(serverAttempt.id).then(setServerAttempt).catch(cause => setError((cause as Error).message))} className="text-xs text-blue-600">刷新服务器报告</button></>}
           {result && !serverAttempt && <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-4"><h2 className="text-base font-semibold">自评成绩（非官方成绩）</h2><p className="mt-2 text-xs leading-6 text-slate-500">用时 {elapsedMinutes} 分钟。根据左侧解析与原卷评分标准核分；AI 建议不计入总分。</p><label htmlFor="exam-score" className="mt-3 block text-xs text-slate-600">本卷自评总分</label><div className="mt-2 flex items-center gap-2"><input id="exam-score" type="number" min="0" max={selectedPaper.totalScore} value={scoreInput} onChange={event => setScoreInput(event.target.value)} disabled={savedResult} placeholder={`0-${selectedPaper.totalScore}`} className="h-12 min-w-0 flex-1 rounded-xl border border-blue-100 bg-white px-3 text-xl font-semibold" /><span className="text-sm text-slate-400">/ {selectedPaper.totalScore}</span></div><button onClick={() => void saveScore()} disabled={savedResult || !scoreInput.trim() || Number(scoreInput) < 0 || Number(scoreInput) > selectedPaper.totalScore} className={`${primary} mt-3 w-full`}>{savedResult ? '成绩已保存' : '确认自评并保存成绩'}</button></section>}
@@ -412,14 +532,64 @@ export default function Exam() {
       </div>{phase === 'review' && <Dialog title="交卷前检查" description={`已记录 ${answeredCount}/${questionMap.length}，未答 ${unanswered.length}，标记 ${marks.size}。${serverAttempt ? '服务器确认后冻结原始答案并自动判分；未配置题保留待核验。' : '交卷后原始答案锁定，仅可核分与查看 AI 建议。'}`} onClose={() => { if (!submitting.current) setPhase('doing') }} footer={<><button disabled={submitBusy} onClick={() => setPhase('doing')} className={button}>返回继续检查</button><button data-testid="exam-confirm-submit" disabled={submitBusy || assetBusy} onClick={() => void submit()} className={primary}>{submitBusy ? '正在提交，等待服务器确认…' : assetBusy ? '附件仍在保存…' : '确认提交试卷'}</button></>}><p className="text-xs leading-6 text-slate-400">这里统计的是答题记录；请确认原卷每个小题都已完成。</p>{(unanswered.length > 0 || marks.size > 0) && <div className="mt-4 grid max-h-40 grid-cols-7 gap-2 overflow-y-auto">{questionMap.filter(question => !questionAnswered(question.number) || marks.has(String(question.number))).map(question => <button key={question.number} disabled={submitBusy} onClick={() => { setCurrent(question.number); setPhase('doing'); setMobileTab('answer') }} className="rounded-lg border border-amber-200 bg-amber-50 py-2 text-xs text-amber-800">{question.label}</button>)}</div>}</Dialog>}
     </div>
   }
-  if (phase === 'briefing') return <div className="min-h-full bg-slate-50 p-5 md:p-9"><div className="mx-auto max-w-4xl rounded-3xl border border-slate-200 bg-white p-6 md:p-9"><button onClick={() => setPhase('library')} className="text-xs text-slate-500">← 返回真题库</button><p className="mt-7 text-xs font-semibold tracking-widest text-blue-600">电脑端模拟考试</p><h1 className="mt-3 text-2xl font-semibold md:text-3xl">{selectedPaper.title}</h1><div className="mt-7 grid gap-7 md:grid-cols-[1fr_250px]"><section><h2 className="font-semibold">无需纸笔，也能完成整场考试</h2><div className="mt-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-4"><p className="text-xs font-semibold text-slate-700">选择成绩方式</p><label className="flex items-start gap-2 text-xs leading-6 text-slate-600"><input type="radio" name="exam-grade-mode" value="self" checked={gradeMode === 'self'} onChange={() => setGradeMode('self')} className="mt-1.5" />自主核分 · 保留原考场，按解析自评</label><label className="flex items-start gap-2 text-xs leading-6 text-slate-600"><input data-testid="exam-server-mode" type="radio" name="exam-grade-mode" value="server" checked={gradeMode === 'server'} disabled={!availableProfile || !isLoggedIn()} onChange={() => setGradeMode('server')} className="mt-1.5" />服务器参考评分 · {availableProfile ? `已发布 v${availableProfile.version}，选择题 ${availableProfile.choicePoints} 分、已配主观细则 ${availableProfile.rubricPoints} 分` : '本卷尚未发布审核评分档案'}</label><p className="text-[11px] leading-6 text-slate-500">{!isLoggedIn() ? '登录后可使用服务器阅卷。' : ''}在线开始，允许离线暂存后迟交参考；只有服务器回执才算交卷。图片／画板需要管理员开放视觉评分，缺细则或不支持的答案待核验，不计零分。</p><p className="text-[11px] leading-6 text-slate-500">选项题只按按钮所选字母判分，图片不替代点选。使用自动主观阅卷时，本题答案及正式图片将发送至网站配置的第三方模型，不发送个人 API 密钥；不希望使用 AI 时可选择自主核分。</p>{catalogError && <p className="text-[11px] text-amber-700">{catalogError}</p>}</div><ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600"><li>01 · 左侧保留完整原卷与材料，右侧输入电子答案。</li><li>02 · {selectedPaper.subject === 'english' ? '选择、七选五、选词与完形可点选；短答、翻译与写作直接键入，自动统计英文词数。' : '选择题点选；填空、计算与综合题键入，支持分步过程、公式模板和常用符号。'}</li><li>03 · 画板、照片均为可选补充，不再要求纸笔。</li><li>04 · 每次编辑自动暂存并同步账号服务器；已保存的答卷刷新可恢复，退出或断网不暂停计时。强制关闭前等待服务器保存状态。</li><li>05 · 有审核评分档案的试卷可选择服务器阅卷：选择题直判，主观题按细则参考评分；其他年份仍自主核分。</li></ol><div className="mt-5 rounded-2xl bg-amber-50 p-4 text-xs leading-6 text-amber-800">{questionMap.every(question => question.verified) ? '当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准。' : '此年份尚未完成逐题结构核验。默认记录数不是已确认的真实题数；开始后可按原卷调整每题题型、原卷题号和添加记录。系统不会猜测题干或自动判分。'}</div>{selectedPaper.subject === 'english' && questionMap.every(question => question.verified) && <section data-testid="exam-structure-summary" className="mt-5 rounded-2xl border border-slate-200 p-4"><h3 className="text-sm font-semibold">完整答题卡 · {questionMap.length} 个答题项</h3><p className="mt-2 text-xs leading-6 text-slate-500">含独立作文；原卷未编号的作文也有专属入口。短答、两向翻译、写作可打字或手写，不使用选项框。</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600">{[...new Set(questionMap.map(question => question.section))].map(section => { const items = questionMap.filter(question => question.section === section); return <div key={section}><span className="font-medium">{items[0].kind === 'writing' ? '作文' : `${items[0].number}—${items.at(-1)!.number}`}</span> · {section}</div> })}</div></section>}{selectedPaper.subject === 'english' && [2016,2020,2022,2023,2024].includes(selectedPaper.year) && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">原卷资料提示：{selectedPaper.year === 2016 ? '七选五末空误印为24，答题卡按第5空记为25；短答未印词数要求。' : selectedPaper.year === 2020 ? '作文英文题目与中文提纲有矛盾，请按原卷核对，本系统不擅自补改题干。' : selectedPaper.year === 2022 ? '原PDF有重复页且部分重复页漏正文，相关完整材料在相邻前页。' : selectedPaper.year === 2023 ? '原PDF末页带参考范文，本卷仅作学习练习，不代表无答案的正式考卷。' : '原PDF部分题面带黄色答案提示，本卷仅作学习练习，不代表无答案的正式考卷。'}</p>}{!questionMap.every(question => question.verified) ? <div className="mt-5"><QuestionMapEditor subject={selectedPaper.subject} map={questionMap} onChange={replaceQuestionMap} /></div> : <details className="mt-5"><summary className="cursor-pointer text-xs text-slate-500">调整答题卡（高级）</summary><div className="mt-3"><QuestionMapEditor subject={selectedPaper.subject} map={questionMap} onChange={replaceQuestionMap} /></div></details>}</section><aside className="rounded-2xl bg-slate-50 p-5"><p className="text-xs text-slate-400">试卷信息</p><p className="mt-4 text-lg font-semibold">{subjectName(selectedPaper.subject)}</p><p className="mt-3 text-sm text-slate-500">{selectedPaper.durationMinutes} 分钟 · 满分 {selectedPaper.totalScore}</p><p className="mt-3 text-xs leading-6 text-slate-500">建议电脑横屏使用，答题区可加宽。平板 / 手机可在原卷和答题卡之间切换。</p><button data-testid="exam-start" disabled={gradeMode === 'server' && (!availableProfile || !isLoggedIn())} onClick={() => void begin()} className={`${primary} mt-6 w-full`}>进入考场并开始计时</button><a href={selectedPaper.paperUrl} target="_blank" rel="noreferrer" className="mt-4 block text-center text-xs text-blue-600">先检查 PDF 是否可打开</a></aside></div>{error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}</div></div>
+  if (phase === 'briefing') return <div className="min-h-full bg-slate-50 p-5 md:p-9"><div className="mx-auto max-w-4xl rounded-3xl border border-slate-200 bg-white p-6 md:p-9"><button onClick={() => setPhase('library')} className="text-xs text-slate-500">← 返回真题库</button><p className="mt-7 text-xs font-semibold tracking-widest text-blue-600">电脑端模拟考试</p><h1 className="mt-3 text-2xl font-semibold md:text-3xl">{selectedPaper.title}</h1>{selectedPdfState === 'missing' && <div role="alert" data-testid="exam-missing-alert" className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-800"><span aria-hidden="true" className="mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-rose-500 text-[10px] font-bold text-white">!</span><div><p className="font-semibold text-rose-900">原卷 PDF 暂未挂载，暂时无法开始计时</p><p className="mt-0.5 text-rose-700">{selectedPaper.year} 年{subjectName(selectedPaper.subject)}原卷没有找到对应文件（404）。下面的考场须知可以先看；把原卷放进资料目录后，点右侧「重新检测原卷」即可开始——缺卷期间不会开始计时。</p></div></div>}<div className="mt-7 grid gap-7 md:grid-cols-[1fr_250px]"><section><h2 className="font-semibold">无需纸笔，也能完成整场考试</h2><div className="mt-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-4"><p className="text-xs font-semibold text-slate-700">选择成绩方式</p><label className="flex items-start gap-2 text-xs leading-6 text-slate-600"><input type="radio" name="exam-grade-mode" value="self" checked={gradeMode === 'self'} onChange={() => setGradeMode('self')} className="mt-1.5" />自主核分 · 保留原考场，按解析自评</label><label className="flex items-start gap-2 text-xs leading-6 text-slate-600"><input data-testid="exam-server-mode" type="radio" name="exam-grade-mode" value="server" checked={gradeMode === 'server'} disabled={!availableProfile || !isLoggedIn()} onChange={() => setGradeMode('server')} className="mt-1.5" />服务器参考评分 · {availableProfile ? `已发布 v${availableProfile.version}，选择题 ${availableProfile.choicePoints} 分、已配主观细则 ${availableProfile.rubricPoints} 分` : '本卷尚未发布审核评分档案'}</label><p className="text-[11px] leading-6 text-slate-500">{!isLoggedIn() ? '登录后可使用服务器阅卷。' : ''}在线开始，允许离线暂存后迟交参考；只有服务器回执才算交卷。图片／画板需要管理员开放视觉评分，缺细则或不支持的答案待核验，不计零分。</p><p className="text-[11px] leading-6 text-slate-500">选项题只按按钮所选字母判分，图片不替代点选。使用自动主观阅卷时，本题答案及正式图片将发送至网站配置的第三方模型，不发送个人 API 密钥；不希望使用 AI 时可选择自主核分。</p>{catalogError && <p className="text-[11px] text-amber-700">{catalogError}</p>}</div><ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600"><li>01 · 左侧保留完整原卷与材料，右侧输入电子答案。</li><li>02 · {selectedPaper.subject === 'english' ? '选择、七选五、选词与完形可点选；短答、翻译与写作直接键入，自动统计英文词数。' : '选择题点选；填空、计算与综合题键入，支持分步过程、公式模板和常用符号。'}</li><li>03 · 画板、照片均为可选补充，不再要求纸笔。</li><li>04 · 每次编辑自动暂存并同步账号服务器；已保存的答卷刷新可恢复，退出或断网不暂停计时。强制关闭前等待服务器保存状态。</li><li>05 · 有审核评分档案的试卷可选择服务器阅卷：选择题直判，主观题按细则参考评分；其他年份仍自主核分。</li></ol><div className="mt-5 rounded-2xl bg-amber-50 p-4 text-xs leading-6 text-amber-800">{questionMap.every(question => question.verified) ? '当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准。' : '此年份尚未完成逐题结构核验。默认记录数不是已确认的真实题数；开始后可按原卷调整每题题型、原卷题号和添加记录。系统不会猜测题干或自动判分。'}</div>{selectedPaper.subject === 'english' && questionMap.every(question => question.verified) && <section data-testid="exam-structure-summary" className="mt-5 rounded-2xl border border-slate-200 p-4"><h3 className="text-sm font-semibold">完整答题卡 · {questionMap.length} 个答题项</h3><p className="mt-2 text-xs leading-6 text-slate-500">含独立作文；原卷未编号的作文也有专属入口。短答、两向翻译、写作可打字或手写，不使用选项框。</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-600">{[...new Set(questionMap.map(question => question.section))].map(section => { const items = questionMap.filter(question => question.section === section); return <div key={section}><span className="font-medium">{items[0].kind === 'writing' ? '作文' : `${items[0].number}—${items.at(-1)!.number}`}</span> · {section}</div> })}</div></section>}{selectedPaper.subject === 'english' && [2016,2020,2022,2023,2024].includes(selectedPaper.year) && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">原卷资料提示：{selectedPaper.year === 2016 ? '七选五末空误印为24，答题卡按第5空记为25；短答未印词数要求。' : selectedPaper.year === 2020 ? '作文英文题目与中文提纲有矛盾，请按原卷核对，本系统不擅自补改题干。' : selectedPaper.year === 2022 ? '原PDF有重复页且部分重复页漏正文，相关完整材料在相邻前页。' : selectedPaper.year === 2023 ? '原PDF末页带参考范文，本卷仅作学习练习，不代表无答案的正式考卷。' : '原PDF部分题面带黄色答案提示，本卷仅作学习练习，不代表无答案的正式考卷。'}</p>}{!questionMap.every(question => question.verified) ? <div className="mt-5"><QuestionMapEditor subject={selectedPaper.subject} map={questionMap} onChange={replaceQuestionMap} /></div> : <details className="mt-5"><summary className="cursor-pointer text-xs text-slate-500">调整答题卡（高级）</summary><div className="mt-3"><QuestionMapEditor subject={selectedPaper.subject} map={questionMap} onChange={replaceQuestionMap} /></div></details>}</section><aside className="rounded-2xl bg-slate-50 p-5"><p className="text-xs text-slate-400">试卷信息</p><p className="mt-4 text-lg font-semibold">{subjectName(selectedPaper.subject)}</p><p className="mt-3 text-sm text-slate-500">{selectedPaper.durationMinutes} 分钟 · 满分 {selectedPaper.totalScore}</p><p className="mt-3 text-xs leading-6 text-slate-500">建议电脑横屏使用，答题区可加宽。平板 / 手机可在原卷和答题卡之间切换。</p>{selectedPdfState === 'missing' ? <><p className="mt-4 rounded-xl border border-dashed border-rose-200 bg-white px-3 py-2 text-[11px] leading-5 text-rose-700">已暂停开始：原卷 PDF 未挂载，现在点不进去，也不会扣时间。</p><button data-testid="exam-start" type="button" disabled className="mt-3 min-h-11 w-full cursor-not-allowed rounded-xl bg-slate-300 px-4 py-2.5 text-sm font-semibold text-white">原卷未就绪 · 暂时无法开始</button><button data-testid="exam-recheck-pdf" type="button" onClick={() => recheckPaperPdf(selectedPaper)} className={`${button} mt-2 w-full`}>重新检测原卷</button><p className="mt-3 text-center text-[11px] leading-5 text-slate-500">原卷暂未挂载，暂不能预览</p></> : selectedPdfState === 'checking' ? <button data-testid="exam-start" type="button" disabled className="mt-6 min-h-11 w-full cursor-wait rounded-xl bg-slate-300 px-4 py-2.5 text-sm font-semibold text-white">正在检查原卷 PDF…</button> : <><button data-testid="exam-start" disabled={gradeMode === 'server' && (!availableProfile || !isLoggedIn())} onClick={() => void begin()} className={`${primary} mt-6 w-full`}>进入考场并开始计时</button><a href={selectedPaper.paperUrl} target="_blank" rel="noreferrer" className="mt-4 block text-center text-xs text-blue-600">先检查 PDF 是否可打开</a></>}</aside></div>{error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}</div></div>
+
+  const selectedStatus = paperStatusOf(selectedPaper, attempts, history)
+  const recapAttempts = attempts.filter(attempt => attempt.submittedAt && !attempt.serverExamId).sort((a, b) => b.startedAt - a.startedAt).slice(0, 20)
+  const renderPaper = (paper: HistoricalPaper) => {
+    const status = paperStatusOf(paper, attempts, history)
+    const pdfState = paperPdfStates[paper.id]
+    const missing = pdfState === 'missing'
+    const badge = status.kind === 'doing' ? { label: '进行中', tone: 'bg-blue-50 text-blue-700', dot: true }
+      : status.kind === 'submitted' ? { label: '已交卷 · 待核分', tone: 'bg-amber-50 text-amber-700', dot: true }
+      : status.kind === 'scored' ? { label: `已核分 ${status.result.score} / ${status.result.total}`, tone: 'bg-emerald-50 text-emerald-700', dot: true }
+      : { label: '未开始', tone: 'bg-slate-100 text-slate-500', dot: true }
+    return <button key={paper.id} data-testid={`exam-paper-${paper.id}`} onClick={() => choosePaper(paper)} className={`rounded-2xl border bg-white p-5 text-left ${selectedPaper.id === paper.id ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-3xl font-semibold">{paper.year}</div>
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}>{badge.dot && <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}{badge.label}</span>
+      </div>
+      <div className="mt-4 text-sm font-semibold">浙江专升本 · {subjectName(paper.subject)}</div>
+      <div className="mt-2 text-xs text-slate-500">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore}{missing ? ' · 原卷未挂载' : pdfState === 'ready' ? ' · 完整原卷' : ''}</div>
+      {status.kind === 'doing' && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-slate-500">
+        <div>已答 {status.answered} / {status.total} 题 · 剩余 {formatTime(status.remaining)}</div>
+        <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100"><span className="block h-full rounded-full bg-blue-500" style={{ width: `${status.total ? Math.round(status.answered / status.total * 100) : 0}%` }} /></div>
+        {missing && <div className="mt-2 text-[11px] text-rose-600">原卷 PDF 未挂载，仍可继续作答</div>}
+      </div>}
+      {status.kind === 'submitted' && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-slate-500">答案已锁定 · 等待自主核分{missing && <span className="text-rose-600"> · 解析 PDF 未挂载</span>}</div>}
+      {status.kind === 'scored' && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-slate-500">{status.result.date} 记录成绩{missing && <span className="text-rose-600"> · 解析 PDF 未挂载</span>}</div>}
+      {status.kind === 'new' && missing && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-rose-600">原卷 PDF 未挂载，补齐后才能开始计时</div>}
+      {status.kind === 'new' && pdfState === 'ready' && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-slate-500">原卷可打开</div>}
+    </button>
+  }
 
   return <div className="min-h-full bg-slate-50 p-5 md:p-9"><div className="mx-auto max-w-6xl"><h2 className="text-2xl font-semibold text-slate-900">{subjectName(subject)}历年真题</h2>{error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
     {resumeAttempt && <div className="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:flex-row sm:items-center"><div><h2 className="text-sm font-semibold text-amber-900">有一场未结束的考试</h2><p className="mt-1 text-xs text-amber-800">答卷已恢复，倒计时按最初截止时间继续；已超时的答卷将自动交卷。</p></div><button data-testid="exam-continue" onClick={() => resume()} className="rounded-xl bg-amber-900 px-5 py-2.5 text-sm text-white">继续考试</button></div>}
     {unfinishedAttempts.length > 1 && <details data-testid="exam-unfinished-list" className="mt-3 rounded-xl border border-amber-100 bg-white p-4"><summary className="cursor-pointer text-xs font-semibold text-amber-900">查看全部未结束答卷与恢复副本（{unfinishedAttempts.length}）</summary><div className="mt-2">{unfinishedAttempts.map(attempt => <button key={attempt.id} onClick={() => resume(attempt)} className="block w-full border-b border-slate-100 py-3 text-left text-xs text-blue-700 last:border-0">{HISTORICAL_PAPERS.find(paper => paper.id === attempt.paperId)?.title || attempt.paperId}<span className="mt-1 block text-slate-500">{new Date(attempt.updatedAt || attempt.startedAt).toLocaleString()} · {attempt.id.includes('-recovery-') ? '冲突恢复副本 · 自主核分，不覆盖服务器原卷' : attempt.serverExamId ? '服务器考试 · 打开时校对服务器版本' : '自主核分答卷'}</span></button>)}</div></details>}
-    <div className="mt-7 grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px]"><section><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">选择一套原卷</h2><span className="text-xs text-slate-400">{papers.length} 套 · 含解析 PDF</span></div><div className="grid gap-3 sm:grid-cols-2">{papers.map(paper => <button key={paper.id} onClick={() => choosePaper(paper)} className={`rounded-2xl border bg-white p-5 text-left ${selectedPaper.id === paper.id ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}><div className="text-3xl font-semibold">{paper.year}</div><div className="mt-4 text-sm font-semibold">浙江专升本 · {subjectName(paper.subject)}</div><div className="mt-2 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore} · 完整原卷</div></button>)}</div></section><aside><div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6"><p className="text-xs font-semibold text-blue-600">当前选择</p><p className="mt-4 text-5xl font-semibold">{selectedPaper.year}</p><h2 className="mt-3 font-semibold">浙江专升本 · {subjectName(selectedPaper.subject)}</h2><p className="mt-5 text-sm leading-7 text-slate-500">{selectedPaper.durationMinutes} 分钟 · {selectedPaper.totalScore} 分<br />自动保存 · 题号导航 · 电子作答</p><button onClick={() => { setGradeMode(availableProfile && isLoggedIn() ? 'server' : 'self'); setPhase('briefing') }} className={`${primary} mt-6 w-full`}>查看须知并进入考场</button><a href={selectedPaper.paperUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center text-xs text-slate-500 underline">仅预览原卷</a></div></aside></div>
+    <div className="mt-7 grid gap-7 lg:grid-cols-[minmax(0,1fr)_300px]"><section><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">选择一套原卷</h2><span className={`text-xs ${pdfProbeDone && checkedPaperCount < papers.length ? 'text-amber-600' : 'text-slate-500'}`}>{paperCountLabel}</span></div><div className="grid gap-3 sm:grid-cols-2">{papers.map(paper => renderPaper(paper))}</div></section><aside><div ref={choiceCardRef} className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-6"><p className="text-xs font-semibold text-blue-600">当前选择</p><p className="mt-4 text-5xl font-semibold">{selectedPaper.year}</p><h2 className="mt-3 font-semibold">浙江专升本 · {subjectName(selectedPaper.subject)}</h2><p className="mt-5 text-sm leading-7 text-slate-500">{selectedPaper.durationMinutes} 分钟 · {selectedPaper.totalScore} 分<br />自动保存 · 题号导航 · 电子作答</p>{selectedStatus.kind === 'doing' && <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800"><div className="flex items-center justify-between"><span className="font-semibold">进行中</span><span className="tabular-nums">剩余 {formatTime(selectedStatus.remaining)}</span></div><div className="mt-1.5">已答 {selectedStatus.answered} / {selectedStatus.total} 题</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-blue-100"><span className="block h-full rounded-full bg-blue-500" style={{ width: `${selectedStatus.total ? Math.round(selectedStatus.answered / selectedStatus.total * 100) : 0}%` }} /></div></div>}{selectedStatus.kind === 'submitted' && <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"><span className="font-semibold">已交卷 · 待核分</span><p className="mt-1.5">答案已锁定，可对照解析自主核分。</p></div>}{selectedStatus.kind === 'scored' && <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-800"><div className="flex items-center justify-between"><span className="font-semibold">已核分</span><span>{selectedStatus.result.date}</span></div><div className="mt-1 text-2xl font-semibold text-emerald-900">{selectedStatus.result.score}<span className="ml-1 text-xs font-normal text-emerald-700">/ {selectedStatus.result.total}</span></div></div>}{selectedPdfState === 'missing' && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[11px] leading-5 text-rose-600">{selectedStatus.kind === 'doing' ? '原卷 PDF 未挂载 · 仍可继续作答，阅读区会给出缺卷提示。' : selectedStatus.kind === 'new' ? '原卷 PDF 未挂载 · 可先看考场须知，补齐原卷后才能开始计时。' : '原卷 / 解析 PDF 未挂载 · 阅读区会给出缺卷提示。'}</p>}{selectedPdfState === 'checking' && <p className="mt-3 text-[11px] text-slate-500">正在检查原卷 PDF 是否可打开…</p>}{selectedStatus.kind === 'doing' ? <button onClick={() => resume(selectedStatus.attempt)} className={`${primary} mt-6 w-full`}>继续考试</button> : selectedStatus.kind === 'submitted' ? <button onClick={() => resume(selectedStatus.attempt)} className={`${primary} mt-6 w-full`}>查看答卷 · 核分</button> : selectedStatus.kind === 'scored' && selectedStatus.attempt ? <button onClick={() => resume(selectedStatus.attempt)} className={`${primary} mt-6 w-full`}>查看答卷</button> : <button onClick={() => { setGradeMode(availableProfile && isLoggedIn() ? 'server' : 'self'); setPhase('briefing') }} className={`${primary} mt-6 w-full`}>查看须知并进入考场</button>}{selectedPdfState === 'ready' ? <a href={selectedPaper.paperUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center text-xs text-slate-500 underline">仅预览原卷</a> : selectedPdfState === 'missing' ? <p className="mt-3 text-center text-[11px] leading-5 text-slate-500">原卷暂未挂载，暂不能预览</p> : null}</div></aside></div>
     {serverHistory.length > 0 && <section data-testid="exam-server-history" className="mt-8 rounded-2xl border border-blue-100 bg-white p-5"><h2 className="font-semibold">服务器答卷 · 跨设备继续／查看报告</h2>{serverHistory.map(item => <button key={item.id} onClick={() => void resumeServer(item.id)} className="block w-full border-b border-slate-100 py-3 text-left text-sm text-blue-700 last:border-0">{item.title}<span className="mt-1 block text-xs text-slate-500">{new Date(item.startedAt).toLocaleString()} · {item.submittedAt ? item.report?.total === null ? '已交卷，部分题待判' : `参考总分 ${item.report?.total} / 150` : '继续考试（原截止时间不暂停）'}</span></button>)}</section>}{historyError && <p role="alert" className="mt-4 text-xs text-amber-700">服务器答卷列表未能读取：{historyError}。本机记录仍保留。</p>}
-    {attempts.some(attempt => attempt.submittedAt && !attempt.serverExamId) && <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">完整答卷 · 重新打开复盘</h2>{attempts.filter(attempt => attempt.submittedAt && !attempt.serverExamId).sort((a, b) => b.startedAt - a.startedAt).slice(0, 20).map(attempt => <button key={attempt.id} onClick={() => resume(attempt)} className="block py-3 text-left text-sm text-blue-600">{HISTORICAL_PAPERS.find(paper => paper.id === attempt.paperId)?.title || attempt.paperId} · {new Date(attempt.startedAt).toLocaleString()} · 查看答卷</button>)}</section>}
+    {recapAttempts.length > 0 && <section data-testid="exam-recap" className="mt-8 rounded-2xl border border-slate-200 bg-white p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-semibold">完整答卷 · 重新打开复盘</h2>
+        <span className="text-xs text-slate-400">共 {recapAttempts.length} 份</span>
+      </div>
+      <div className="mt-4 grid gap-3.5 sm:grid-cols-2">
+        {recapAttempts.map(attempt => {
+          const paper = HISTORICAL_PAPERS.find(item => item.id === attempt.paperId)
+          const scored = attempt.score !== undefined
+          const total = paper?.totalScore ?? 150
+          return <article key={attempt.id} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 p-4 hover:border-blue-200 sm:p-[18px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[28px] font-semibold leading-none">{paper?.year ?? '—'}</span>
+              <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none ${scored ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{scored ? `已核分 · ${attempt.score} / ${total}` : '已交卷 · 待核分'}</span>
+            </div>
+            <h3 className="mt-3 text-sm font-semibold leading-relaxed">{paper?.title || attempt.paperId}</h3>
+            <p className="mb-3.5 mt-1.5 text-xs leading-relaxed text-slate-400">{new Date(attempt.submittedAt || attempt.startedAt).toLocaleString()} 交卷 · {paper?.durationMinutes ?? 150} 分钟 · {scored ? '自评成绩（非官方）' : '等待自主核分'}</p>
+            <button type="button" data-testid={`exam-recap-view-${attempt.id}`} onClick={() => resume(attempt)} className={`${primary} mt-auto flex w-full items-center justify-center gap-1.5`}>查看答卷<svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg></button>
+          </article>
+        })}
+      </div>
+    </section>}
     {!!recentHistory.length && <section className="mt-8"><h2 className="text-lg font-semibold">最近考试记录</h2><div className="mt-4 rounded-2xl border border-slate-200 bg-white">{recentHistory.map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 last:border-0"><div><p className="text-sm font-medium">{item.title}</p><p className="mt-1 text-xs text-slate-400">{item.date} · {item.durationMinutes} 分钟 · {item.scoreSource === 'self' ? '自评成绩（非官方）' : '历史成绩（来源未标注）'}</p></div><p className="text-xl font-semibold">{item.score}<span className="text-xs font-normal text-slate-400"> / {item.total}</span></p></div>)}</div></section>}
   </div></div>
 }
