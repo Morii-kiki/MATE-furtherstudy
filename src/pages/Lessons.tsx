@@ -125,7 +125,6 @@ export function LessonPlayer() {
 function LessonPreview({ lesson }: { lesson: LessonUnit }) {
   const video = getLessonVideo(lesson.id)
   return <section className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-8">
-    <Link to={'/lessons?subject='+lesson.subject} className="text-sm font-semibold text-blue-700">← 返回课程</Link>
     <h1 className="text-xl font-bold text-slate-950">{lesson.title}</h1>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-slate-700">
       <span>讲解预览 · 登录后可练习、复测和跨设备续学</span>
@@ -347,7 +346,7 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
   const firstScore = firstAttempts.filter((item) => item?.isCorrect).length
   const canReview = !!saved?.independentPassedAt && !!saved.nextReviewAt && saved.nextReviewAt <= Date.now() && (saved.status === 'awaiting-review' || saved.status === 'needs-practice')
   return <div className="lesson-player mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
-    <div className="flex flex-wrap items-center justify-between gap-3 text-xs"><Link to={'/lessons?subject='+lesson.subject} className="font-semibold text-blue-600 hover:underline">← 全部课程</Link><span className={`${sync.phase === 'saved' ? 'text-emerald-700' : sync.phase === 'conflict' || sync.phase === 'error' ? 'text-rose-700' : 'text-amber-700'}`}>{sync.message}</span></div>
+    <div className="flex justify-end text-xs"><span className={`${sync.phase === 'saved' ? 'text-emerald-700' : sync.phase === 'conflict' || sync.phase === 'error' ? 'text-rose-700' : 'text-amber-700'}`}>{sync.message}</span></div>
     <header><div className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">{SUBJECT_LABEL[lesson.subject]} · {lesson.subtitle}</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{lesson.title}</h1><p className="mt-2 text-sm leading-6 text-slate-600">本课目标：{lesson.objective}</p><div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500"><span className="rounded-md bg-slate-100 px-2 py-1">约 {lesson.estimatedMinutes} 分钟</span>{lesson.prerequisites.map((prerequisite) => <span key={prerequisite} className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">先会：{prerequisite}</span>)}</div></header>
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
       <div ref={contentRef} className="lesson-content min-w-0 space-y-5" data-motion-state="idle" data-phase={phase} aria-busy={viewBusy}>

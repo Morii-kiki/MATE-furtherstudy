@@ -275,3 +275,48 @@ html[data-viewport-short=true] .admin-shell>aside>div:first-child,html[data-view
   :root:not([data-ui-motion-preference=full]) *::before,
   :root:not([data-ui-motion-preference=full]) *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
 }
+
+/* 单词表：查词行 + 单词卡主体 + 右侧轻量辅助栏 */
+.vocab-studio-bar { padding-bottom:16px; margin-bottom:20px; border-bottom:1px solid #eef2f7; }
+.vocab-studio-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; }
+.vocab-studio .vocab-card-slot { border-top:0; margin-top:0; padding-top:0; }
+.vocab-feature-card { width:100%; border-color:#dbe4f0; box-shadow:0 6px 24px rgb(30 58 138 / 0.06); }
+.vocab-card-banner { background:#eef2ff; color:#4338ca; border-bottom:1px solid #e0e7ff; }
+.vocab-word-panel { background:#f8fafc; color:#0f172a; border-bottom:1px solid #e2e8f0; }
+.vocab-word-panel .text-blue-300 { color:#4f46e5; }
+.vocab-word-panel h3 { color:#1e1b4b; }
+.vocab-word-panel .text-slate-400 { color:#64748b; }
+.vocab-word-panel button { background:#ffffff; border-color:#dbe4f0; color:#64748b; }
+.vocab-word-panel span { background:#e0e7ff; color:#4338ca; }
+.vocab-word-panel span[class*="emerald"] { background:#d1fae5; color:#047857; }
+.vocab-word-panel span[class*="blue"] { background:#dbeafe; color:#1d4ed8; }
+.vocab-feature-card .bg-slate-50 { background:#f8fafc; }
+
+.vocab-studio-aside { padding:16px 18px 18px; background:#fafbfe; border:1px solid #e9eef6; border-radius:16px; }
+.vocab-studio .vocab-studio-summary { margin:0; padding-bottom:12px; border-bottom:1px solid #e6ecf5; gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.vocab-studio .vocab-studio-summary > div { border-radius:10px; padding:10px 12px; background:#ffffff; box-shadow:none; border:1px solid #eef2f7; }
+.vocab-studio .vocab-studio-summary strong { font-size:22px; margin-top:4px; }
+.vocab-studio .vocab-studio-summary p { font-size:10px; margin-top:2px; }
+.vocab-studio-panel { margin-top:0; padding-top:12px; }
+.vocab-studio-panel > div:first-child > div:first-child { margin-bottom:10px; }
+.vocab-studio-panel > div:first-child > div:first-child h2 { font-size:15px; }
+.vocab-studio-panel > div:first-child > div:first-child p { font-size:11px; }
+.vocab-studio-actions { margin-top:12px; padding-top:12px; flex-direction:column; align-items:stretch; gap:10px; }
+.vocab-studio-actions a { width:100%; white-space:nowrap; }
+.vocab-studio-count { gap:8px; }
+.vocab-studio-count .h-9 { height:32px; }
+.vocab-studio-count input { width:76px; }
+@container app (min-width:900px) {
+  .vocab-studio-grid { grid-template-columns:minmax(0,620px) minmax(300px,380px); column-gap:36px; }
+  .vocab-studio-panel .grid.gap-3 { grid-template-columns:1fr; gap:6px; }
+  .vocab-studio-panel .grid.gap-3 button { display:flex; align-items:center; gap:10px; padding:8px 11px; border-radius:10px; }
+  .vocab-studio-panel .grid.gap-3 button > span:nth-child(1) { margin-top:0; flex:none; width:30px; height:30px; }
+  .vocab-studio-panel .grid.gap-3 button > span:nth-child(2) { margin-top:0; flex:0 0 auto; min-width:104px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .vocab-studio-panel .grid.gap-3 button > span:nth-child(2) strong { font-size:12px; }
+  .vocab-studio-panel .grid.gap-3 button > span:nth-child(3) { margin-top:0; flex:1; display:block; text-align:right; font-size:10px; }
+}
+
+/* 默写页左上角返回词表 */
+.academy-back-link { display:inline-flex; align-items:center; gap:6px; flex:none; height:36px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:#ffffff; color:var(--ink); font-family:inherit; font-size:13px; font-weight:600; line-height:1; white-space:nowrap; text-decoration:none; cursor:pointer; transition:background-color .15s, border-color .15s, color .15s; }
+.academy-back-link:hover { background:var(--wash); border-color:var(--lake); color:var(--lake); }
+.academy[data-layout=compact] .academy-back-link { height:32px; padding:0 9px; font-size:12px; }
