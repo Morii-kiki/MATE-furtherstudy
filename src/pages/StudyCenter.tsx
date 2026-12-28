@@ -116,6 +116,7 @@ function UnitPanel({ subject }: { subject: keyof typeof units }) {
       <div className="sc-links">
         {nodes.length>0 && <button onClick={()=>setLayer('map')}>学习地图 →</button>}
         <Link to={'/lessons?subject='+subject}>跟着学 →</Link>
+        {subject==='math' && <Link to={'/vocabulary?subject=math'}>公式 →</Link>}
         <Link to={'/practice?subject='+subject}>专项练习 →</Link>
       </div>
     </Dialog>}

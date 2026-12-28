@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
 import type { LessonVisualKind } from './SceneVisual'
+import type { LessonScene, LessonVisualData } from '../../data/lessonUnits'
 
-const cues: Record<LessonVisualKind, string[][]> = {
+const cues: Record<Exclude<LessonVisualKind, 'math-step'>, string[][]> = {
   domain: [
     ['观察这个式子：根号和分母各自有什么限制？', '根号内不能为负：先保留 x ≥ 1 的范围。', '分母不能为零：再挖去 2。两个条件要同时满足。'],
     ['只看根号内的 x − 1，先不处理分母。', 'x − 1 ≥ 0，移项得到 x ≥ 1。绿色范围向右展开。', '1 可以取，所以左端点用实心点；右侧一直延伸。'],
@@ -28,13 +29,25 @@ const cues: Record<LessonVisualKind, string[][]> = {
   ],
 }
 
-export function TeachingCue({ kind, step, progress }: { kind: LessonVisualKind; step: number; progress: number }) {
+function mathStepCues(visual?: LessonScene['visual'], step = 0, index = 0): string {
+  const data: LessonVisualData | undefined = visual?.data
+  const lines = data?.lines ?? []
+  const focus = lines[step] ?? data?.caption ?? '先看题目给出的条件与目标。'
+  const previous = step > 0 ? lines[step - 1] : data?.caption ?? '先明确这一步要解决的问题。'
+  const next = lines[step + 1] ?? lines[step] ?? focus
+  if (index === 0) return data?.caption ? `看这一步：${data.caption}` : `观察条件：${previous}`
+  if (index === 1) return `跟着推演：${focus}`
+  return `抓住结论：${next}`
+}
+
+export function TeachingCue({ kind, step, progress, visual }: { kind: LessonVisualKind; step: number; progress: number; visual?: LessonScene['visual'] }) {
   const index = progress < .3 ? 0 : progress < .8 ? 1 : 2
   const cueKey = `${kind}:${step}:${index}`
+  const text = kind === 'math-step' ? mathStepCues(visual, step, index) : cues[kind][step][index]
   // Playback may render 30 times a second; only a new teaching cue animates.
   return <div key={cueKey} className="lesson-cue" data-cue-key={cueKey}>
     <span className="lesson-cue-label">{['观察问题', '跟着推演', '抓住结论'][index]}</span>
-    <p>{cues[kind][step][index]}</p>
+    <p>{text}</p>
     <span className="lesson-cue-count">{index + 1} / 3</span>
   </div>
 }
@@ -52,13 +65,14 @@ export function LessonTranscript({ narration }: { narration: string }) {
   </div>
 }
 
-export function LessonArtwork({ kind }: { kind: LessonVisualKind }) {
+export function LessonArtwork({ kind, formula }: { kind: LessonVisualKind; formula?: string }) {
   return <div className={`lesson-artwork lesson-artwork-${kind}`} aria-hidden="true">
-    <span className="lesson-artwork-kicker">{kind === 'domain' || kind === 'derivative' ? '把抽象概念，看明白' : '把解题思路，拆开看'}</span>
+    <span className="lesson-artwork-kicker">{kind === 'domain' || kind === 'derivative' || kind === 'math-step' ? '把抽象概念，看明白' : '把解题思路，拆开看'}</span>
     {kind === 'domain' && <><div className="lesson-art-formula">f(x) = <span className="lesson-fraction"><span>√(x − 1)</span><span>x − 2</span></span></div><svg viewBox="0 0 360 70"><path d="M20 35H340" stroke="#879bb8"/><path d="M100 35H330" stroke="#6ee7b7" strokeWidth="7" strokeLinecap="round"/><circle cx="100" cy="35" r="7" fill="#6ee7b7"/><circle cx="195" cy="35" r="8" fill="#142844" stroke="#fda4af" strokeWidth="3"/><text x="100" y="62" textAnchor="middle" fill="#cbd5e1">1</text><text x="195" y="62" textAnchor="middle" fill="#fda4af">2</text></svg></>}
     {kind === 'derivative' && <><div className="lesson-art-formula">距离更近，变化更清晰。</div><svg viewBox="0 0 360 100"><path d="M30 80H330M65 94V5" stroke="#879bb8"/><path d="M75 78Q195 84 275 8" stroke="#93c5fd" strokeWidth="3" fill="none"/><path d="M135 89L285 17" stroke="#6ee7b7" strokeWidth="2"/><circle cx="183" cy="66" r="5" fill="white"/><circle cx="255" cy="31" r="5" fill="#6ee7b7"/><text x="87" y="25" fill="#cbd5e1">y = x²</text></svg></>}
     {kind === 'syntax' && <div className="lesson-art-sentence"><span>The students<small>谁 · 主语</small></span><span>prepared<small>做什么 · 谓语</small></span><span>a presentation.<small>宾语</small></span></div>}
     {kind === 'reading' && <div className="lesson-art-reading"><span>When does the room open?</span><p>The room opens at <mark>7:30 a.m.</mark></p><small>问题关键词 → 原文证据 → 答案</small></div>}
+    {kind === 'math-step' && <div className="lesson-art-math"><div className="lesson-art-formula">{formula ?? '一步一步，看清推导'}</div><div className="lesson-art-math-steps"><span>条件</span><span>方法</span><span>计算</span><span>检验</span></div><small>浙江专升本高等数学 · 分步互动讲解</small></div>}
     <span className="lesson-art-play">↗ 分步互动讲解</span>
   </div>
 }

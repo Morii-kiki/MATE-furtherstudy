@@ -53,6 +53,7 @@ const axis = (page) => page.locator('input[aria-label="动画时间轴"]')
 // Video-backed lessons open with narrated teaching in 048+. These checks
 // intentionally exercise the retained diagrams and checkpoints, not the video.
 const openDiagramMode = async (page, unit) => {
+  await dismissIntro(page)
   await page.getByRole('heading', { name: unit.title, exact: true }).waitFor()
   const mode = page.getByRole('button', { name: '图文练习', exact: true })
   if (await mode.count()) await mode.click()
@@ -207,6 +208,10 @@ const assertDerivativeGeometry = async (page) => {
     }
   }
 }
+const dismissIntro = async (page) => {
+  const skip = page.getByRole('button', { name: '跳过引导', exact: true })
+  try { await skip.waitFor({ state: 'visible', timeout: 4000 }); await skip.click() } catch { /* 没有新手引导时直接继续 */ }
+}
 const register = async (page, username, password) => {
   await page.goto(`${origin}/login`, { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: '注册', exact: true }).click()
@@ -215,6 +220,7 @@ const register = async (page, username, password) => {
   await page.getByLabel('确认密码').fill(password)
   await page.getByRole('button', { name: '注册并登录' }).click()
   await page.waitForURL(`${origin}/`, { timeout: 15_000 })
+  await dismissIntro(page)
 }
 const login = async (page, username, password) => {
   await page.goto(`${origin}/login`, { waitUntil: 'networkidle' })
@@ -222,6 +228,7 @@ const login = async (page, username, password) => {
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '登录', exact: true }).last().click()
   await page.waitForURL(`${origin}/`, { timeout: 15_000 })
+  await dismissIntro(page)
 }
 const runAllScenes = async (page, unit) => {
   await page.goto(`${origin}/lessons/${unit.id}`, { waitUntil: 'networkidle' })
@@ -266,8 +273,15 @@ try {
   await page.goto(`${origin}/lessons`, { waitUntil: 'networkidle' })
   await page.getByRole('heading', { name: '跟着学', exact: true }).waitFor()
   await capture(page, 'desktop-catalog')
-  assert.equal(LESSON_UNITS.length, 4, '四节样板课的目录数量发生变化，请更新验收流程')
-  for (const unit of LESSON_UNITS) assert.ok(await page.locator(`a[href="/lessons/${unit.id}"]`).count() >= 1, `目录缺少 ${unit.id}`)
+  assert.ok(LESSON_UNITS.length >= 16, '课程目录不应少于四节样板课与完整高数课程')
+  for (const unit of LESSON_UNITS.filter((entry) => entry.subject === 'math')) {
+    assert.ok(await page.locator(`a[href="/lessons/${unit.id}"]`).count() >= 1, `高数目录缺少 ${unit.id}`)
+  }
+  await page.goto(`${origin}/lessons?subject=english`, { waitUntil: 'networkidle' })
+  for (const unit of LESSON_UNITS.filter((entry) => entry.subject === 'english')) {
+    assert.ok(await page.locator(`a[href="/lessons/${unit.id}"]`).count() >= 1, `英语目录缺少 ${unit.id}`)
+  }
+  await page.goto(`${origin}/lessons`, { waitUntil: 'networkidle' })
   await page.goto(`${origin}/lessons/${math.id}`)
   await page.getByRole('link', { name: /登录继续本课/ }).waitFor()
   assert.equal(await page.locator('video').count(), 1)

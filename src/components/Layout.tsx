@@ -313,7 +313,10 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
         {mobile && <button ref={menuButtonRef} aria-label="打开导航" aria-controls="app-sidebar" aria-expanded={drawerOpen} onClick={()=>setMenuOpen(true)}><NavIcon name="menu" /></button>}
         <div className="academy-title"><span>{caption}</span><h1>{course ? <Link to={studyUrl(course)}>{title}</Link> : title}</h1></div>
         {course ? <nav aria-label="学科功能" className="academy-tabs">{TABS.map(([path,icon,label])=>
-          <Link key={path} to={path+'?subject='+course} aria-current={onTab===path ? 'page' : undefined}><NavIcon name={icon}/>{label}</Link>)}</nav> :
+          <Link key={path} to={path+'?subject='+course} aria-current={onTab===path ? 'page' : undefined}>
+            <NavIcon name={path==='/vocabulary' && course==='math' ? 'function' : icon}/>
+            {path==='/vocabulary' && course==='math' ? '公式' : label}
+          </Link>)}</nav> :
           SECTIONS[current] && <nav aria-label="页面分区" className="academy-tabs">{SECTIONS[current].map(([id,label],idx)=>
             <Link key={id} to={current+(id?'#'+id:'')} aria-current={(loc.hash ? loc.hash==='#'+id : idx===0) ? 'location' : undefined}>{label}</Link>)}</nav>}
         <div className="academy-tools">

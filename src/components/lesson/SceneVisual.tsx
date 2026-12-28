@@ -1,13 +1,15 @@
 import type { CSSProperties } from 'react'
 import CreatorSignature from '../CreatorSignature'
+import type { LessonChartKind, LessonVisualData } from '../../data/lessonUnits'
 
-export type LessonVisualKind = 'domain' | 'derivative' | 'syntax' | 'reading'
+export type LessonVisualKind = 'domain' | 'derivative' | 'syntax' | 'reading' | 'math-step'
 
 interface SceneVisualProps {
   kind: LessonVisualKind
   step: number
   progress: number
   reducedMotion: boolean
+  data?: LessonVisualData
 }
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
@@ -117,7 +119,178 @@ function ReadingVisual({ step, progress }: Pick<SceneVisualProps, 'step' | 'prog
   </div>
 }
 
-export default function SceneVisual({ kind, step, progress, reducedMotion }: SceneVisualProps) {
+function MathStepChart({ chart, step, progress }: { chart: LessonChartKind; step: number; progress: number }) {
+  const p = clamp(progress)
+  if (chart === 'none') return null
+  if (chart === 'steps') {
+    const labels = ['读题与条件', '选择方法', '逐步推演', '检验与结论']
+    return <svg viewBox="0 0 600 130" className="w-full" aria-hidden="true">
+      {labels.map((label, index) => {
+        const active = index <= step
+        const x = 20 + index * 145
+        return <g key={label} opacity={active ? 0.35 + 0.65 * (index === step ? p : 1) : 0.28}>
+          <rect x={x} y="28" width="118" height="62" rx="12" fill={index === step ? '#1e40af' : '#1e293b'} stroke={index === step ? '#93c5fd' : '#475569'} strokeWidth="2" />
+          <text x={x + 59} y="58" fill="#e2e8f0" fontSize="14" textAnchor="middle" fontWeight="700">0{index + 1}</text>
+          <text x={x + 59} y="78" fill="#bfdbfe" fontSize="12" textAnchor="middle">{label}</text>
+          {index < 3 && <path d={`M${x + 120} 59h22l-6 -5m6 5l-6 5`} stroke="#60a5fa" strokeWidth="2" fill="none" />}
+        </g>
+      })}
+    </svg>
+  }
+  if (chart === 'function') {
+    const innerReveal = step >= 1 ? clamp(0.4 + 0.6 * p) : 0.2
+    return <svg viewBox="0 0 600 150" className="w-full" aria-hidden="true">
+      <rect x="20" y="18" width="170" height="110" rx="14" fill="#1e3a8a" stroke="#93c5fd" strokeWidth="2" />
+      <text x="105" y="55" fill="#dbeafe" fontSize="15" textAnchor="middle" fontWeight="700">输入 x</text>
+      <text x="105" y="88" fill="#93c5fd" fontSize="13" textAnchor="middle">先确认定义域</text>
+      <path d="M195 73h40l-7 -6m7 6l-7 6" stroke="#60a5fa" strokeWidth="2" fill="none" />
+      <g opacity={innerReveal}>
+        <rect x="240" y="18" width="150" height="110" rx="14" fill="#0f766e" stroke="#6ee7b7" strokeWidth="2" />
+        <text x="315" y="55" fill="#d1fae5" fontSize="15" textAnchor="middle" fontWeight="700">内层运算</text>
+        <text x="315" y="88" fill="#a7f3d0" fontSize="13" textAnchor="middle">u = g(x)</text>
+      </g>
+      <path d="M395 73h40l-7 -6m7 6l-7 6" stroke="#34d399" strokeWidth="2" fill="none" opacity={innerReveal} />
+      <g opacity={step >= 2 ? 1 : 0.3}>
+        <rect x="440" y="18" width="140" height="110" rx="14" fill="#78350f" stroke="#fcd34d" strokeWidth="2" />
+        <text x="510" y="55" fill="#fef3c7" fontSize="15" textAnchor="middle" fontWeight="700">外层运算</text>
+        <text x="510" y="88" fill="#fde68a" fontSize="13" textAnchor="middle">y = f(u)</text>
+      </g>
+    </svg>
+  }
+  if (chart === 'limit') {
+    const fromRight = step >= 2
+    const xOf = (value: number) => 110 + value * 115
+    const yOf = (value: number) => 155 - value * 42
+    const dx = fromRight ? 1.8 - 1.4 * p : -1.8 + 1.4 * p
+    const movingX = 1 + dx
+    const movingY = movingX + 1
+    return <svg viewBox="0 0 600 190" className="w-full" aria-hidden="true">
+      <line x1="70" y1="155" x2="555" y2="155" stroke="#64748b" strokeWidth="2" />
+      <line x1="110" y1="170" x2="110" y2="15" stroke="#64748b" strokeWidth="2" />
+      <path d={`M${xOf(-1.2)} ${yOf(-0.2)}L${xOf(0.97)} ${yOf(1.97)}M${xOf(1.03)} ${yOf(2.03)}L${xOf(3.6)} ${yOf(4.6)}`} stroke="#60a5fa" strokeWidth="3" fill="none" />
+      <line x1="70" y1={yOf(2)} x2="555" y2={yOf(2)} stroke="#fbbf24" strokeWidth="1.5" strokeDasharray="6 5" opacity={step >= 1 ? 0.9 : 0.3} />
+      <circle data-testid="math-limit-hole" cx={xOf(1)} cy={yOf(2)} r="7" fill="#0f172a" stroke="#fb7185" strokeWidth="3" />
+      <circle data-testid="math-limit-dot" cx={xOf(movingX)} cy={yOf(movingY)} r="7" fill="#34d399" />
+      <text x={xOf(1)} y="183" fill="#fda4af" fontSize="12" textAnchor="middle">x = 1</text>
+      <text x="560" y="148" fill="#cbd5e1" fontSize="12">x</text>
+      <text x="92" y="25" fill="#cbd5e1" fontSize="12">y</text>
+      <text x="470" y={yOf(2) - 10} fill="#fcd34d" fontSize="12">极限值 2</text>
+    </svg>
+  }
+  if (chart === 'sign') {
+    const marks = ['−', '+', '−', '+']
+    const xOf = (value: number) => 70 + value * 125
+    return <svg viewBox="0 0 600 175" className="w-full" aria-hidden="true">
+      <line x1="55" y1="70" x2="555" y2="70" stroke="#64748b" strokeWidth="2" />
+      {[-1, 0, 1, 2, 3].map((value) => <g key={value}>
+        <line x1={xOf(value)} y1="62" x2={xOf(value)} y2="78" stroke="#94a3b8" />
+        <text x={xOf(value)} y="96" fill="#cbd5e1" fontSize="13" textAnchor="middle">{value}</text>
+      </g>)}
+      {[0, 1, 2].map((value) => <circle key={`pt-${value}`} cx={xOf(value)} cy="70" r="6" fill={value === 1 ? '#fbbf24' : '#0f172a'} stroke="#fb7185" strokeWidth="2.5" />)}
+      <path d="M70 140C130 140 150 38 195 38S260 140 320 140 385 30 445 30 520 140 555 140" stroke="#60a5fa" strokeWidth="3" fill="none" opacity={step >= 2 ? 0.95 : 0.35} />
+      {marks.map((mark, index) => <text key={index} data-testid={`math-sign-${index}`} x={xOf(index - 0.5)} y="52" fill={mark === '+' ? '#6ee7b7' : '#fda4af'} fontSize="22" textAnchor="middle" fontWeight="700" opacity={index <= step ? 1 : 0.3}>{mark}</text>)}
+    </svg>
+  }
+  if (chart === 'area') {
+    const count = 10
+    const upto = Math.max(1, Math.round((0.2 + 3 * p) * count / 3))
+    const xOf = (value: number) => 80 + value * 110
+    const yOf = (value: number) => 155 - value * 32
+    const curve = Array.from({ length: 36 }, (_, i) => `${i ? 'L' : 'M'}${xOf(i * 0.1).toFixed(1)} ${yOf(0.5 * (i * 0.1) ** 2).toFixed(1)}`).join(' ')
+    return <svg viewBox="0 0 600 185" className="w-full" aria-hidden="true">
+      <line x1="65" y1="155" x2="470" y2="155" stroke="#64748b" strokeWidth="2" />
+      <line x1="80" y1="168" x2="80" y2="18" stroke="#64748b" strokeWidth="2" />
+      <path d={curve} stroke="#60a5fa" strokeWidth="3" fill="none" />
+      {Array.from({ length: count }, (_, i) => {
+        const left = i * 0.3
+        const right = (i + 1) * 0.3
+        const height = 0.5 * left * left
+        return <rect key={i} data-testid={`math-area-bar-${i}`} x={xOf(left)} y={yOf(height)} width={xOf(right) - xOf(left) - 2} height={155 - yOf(height)} fill="#34d399" opacity={i < upto ? 0.55 : 0.08} />
+      })}
+      <text x="480" y="80" fill="#a7f3d0" fontSize="13">小矩形越密，</text>
+      <text x="480" y="102" fill="#a7f3d0" fontSize="13">越接近曲边面积</text>
+      <text x="455" y="172" fill="#cbd5e1" fontSize="12">x</text>
+    </svg>
+  }
+  if (chart === 'series') {
+    const terms = [1, 0.5, 0.25, 0.125, 0.0625, 0.03125]
+    const shown = Math.min(terms.length, 1 + step + Math.round(p * 2))
+    const sum = terms.slice(0, shown).reduce((acc, value) => acc + value, 0)
+    return <svg viewBox="0 0 600 165" className="w-full" aria-hidden="true">
+      <line x1="70" y1="22" x2="70" y2="145" stroke="#64748b" strokeWidth="2" />
+      <line x1="55" y1="145" x2="555" y2="145" stroke="#64748b" strokeWidth="2" />
+      <line x1="70" y1="45" x2="555" y2="45" stroke="#fbbf24" strokeWidth="2" strokeDasharray="7 5" />
+      <text x="480" y="36" fill="#fcd34d" fontSize="12">和的上界 2</text>
+      {terms.map((value, index) => <g key={index} opacity={index < shown ? 1 : 0.2}>
+        <rect x={95 + index * 75} y={145 - value * 100} width="48" height={value * 100} rx="4" fill="#34d399" />
+        <text x={119 + index * 75} y="163" fill="#cbd5e1" fontSize="11" textAnchor="middle">S{index + 1}</text>
+      </g>)}
+      <text x="80" y="32" fill="#a7f3d0" fontSize="13" data-testid="math-series-sum">部分和 S{shown} = {sum.toFixed(3)}</text>
+    </svg>
+  }
+  if (chart === 'ode') {
+    return <svg viewBox="0 0 600 170" className="w-full" aria-hidden="true">
+      {Array.from({ length: 9 }, (_, row) => Array.from({ length: 14 }, (_, col) => {
+        const x = 50 + col * 38
+        const y = 20 + row * 17
+        const slope = (y - 95) / 90
+        const dy = Math.max(-6, Math.min(6, slope * 10))
+        return <line key={`${row}-${col}`} x1={x - 8} y1={y - dy} x2={x + 8} y2={y + dy} stroke="#475569" strokeWidth="1.2" />
+      }))}
+      <path d="M60 120Q220 70 340 56T540 40" stroke="#34d399" strokeWidth="3" fill="none" opacity={step >= 1 ? 1 : 0.45} />
+      <circle cx="60" cy="120" r="6" fill="#fbbf24" />
+      <text x="72" y="140" fill="#fcd34d" fontSize="12">初始条件点</text>
+    </svg>
+  }
+  if (chart === 'vector') {
+    return <svg viewBox="0 0 600 170" className="w-full" aria-hidden="true">
+      <line x1="70" y1="135" x2="555" y2="135" stroke="#64748b" strokeWidth="2" />
+      <line x1="120" y1="160" x2="120" y2="18" stroke="#64748b" strokeWidth="2" />
+      <line x1="120" y1="135" x2="55" y2="95" stroke="#475569" strokeWidth="1.5" />
+      <line x1="120" y1="135" x2="120" y2="40" stroke="#60a5fa" strokeWidth="2" opacity={step >= 1 ? 1 : 0.4} />
+      <line x1="120" y1="135" x2="330" y2="135" stroke="#60a5fa" strokeWidth="2" opacity={step >= 1 ? 1 : 0.4} />
+      <line x1="120" y1="135" x2="330" y2="60" stroke="#34d399" strokeWidth="4" />
+      <path d="M330 60l-12 1m12 -1l-4 12" stroke="#34d399" strokeWidth="3" fill="none" />
+      <line x1="330" y1="60" x2="330" y2="135" stroke="#fbbf24" strokeWidth="2" strokeDasharray="5 5" opacity={step >= 2 ? 1 : 0.3} />
+      <line x1="120" y1="135" x2="230" y2="135" stroke="#fbbf24" strokeWidth="2" strokeDasharray="5 5" opacity={step >= 2 ? 1 : 0.3} />
+      <text x="340" y="58" fill="#a7f3d0" fontSize="13">向量 a</text>
+      <text x="345" y="128" fill="#fcd34d" fontSize="12">投影分量</text>
+      <text x="552" y="152" fill="#cbd5e1" fontSize="12">x</text>
+      <text x="104" y="25" fill="#cbd5e1" fontSize="12">y</text>
+    </svg>
+  }
+  return null
+}
+
+function MathStepVisual({ step, progress, data }: Pick<SceneVisualProps, 'step' | 'progress' | 'data'>) {
+  const p = clamp(progress)
+  const lines = data?.lines ?? []
+  const terms = data?.terms ?? []
+  const tones: Record<string, string> = {
+    blue: 'border-blue-400 bg-blue-400/15 text-blue-100',
+    emerald: 'border-emerald-400 bg-emerald-400/15 text-emerald-100',
+    amber: 'border-amber-400 bg-amber-400/15 text-amber-100',
+    violet: 'border-violet-400 bg-violet-400/15 text-violet-100',
+  }
+  return <div className="w-full" role="img" aria-label={`${data?.formula ?? '分步推导'}：${lines[step] ?? data?.caption ?? ''}`}>
+    <div className="lesson-scene-formula">
+      <span>{data?.formula ?? '分步推演'}</span>
+      <small>{data?.caption}</small>
+    </div>
+    {terms.length > 0 && <div className="lesson-step-terms">{terms.map((term, index) => <span key={term.label} className={tones[term.tone]} style={{ opacity: index <= step ? 1 : 0.35 }}>{term.label}</span>)}</div>}
+    {lines.length > 0 && <ol className="lesson-step-lines">
+      {lines.slice(0, step + 1).map((line, index) => {
+        const isCurrent = index === step
+        const reveal = isCurrent ? clamp((p - 0.08) / 0.6) : 1
+        return <li key={index} data-testid={`math-step-line-${index}`} className={isCurrent ? 'is-current' : ''} style={{ opacity: 0.25 + 0.75 * reveal }}>{line}</li>
+      })}
+    </ol>}
+    {data?.chart && data.chart !== 'none' && <div data-testid="math-step-chart" className="lesson-step-chart"><MathStepChart chart={data.chart} step={step} progress={p} /></div>}
+    <p className="lesson-step-summary">{lines[step] ?? data?.caption}</p>
+  </div>
+}
+
+export default function SceneVisual({ kind, step, progress, reducedMotion, data }: SceneVisualProps) {
   return <div data-testid={`lesson-visual-${kind}`} className="lesson-canvas relative flex min-h-[250px] items-center overflow-hidden rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 p-5 shadow-[0_20px_45px_rgb(15_23_42/0.15)] sm:min-h-[290px] sm:p-7">
     <div className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-blue-500/10 blur-3xl" />
     <div className="relative w-full">
@@ -125,6 +298,7 @@ export default function SceneVisual({ kind, step, progress, reducedMotion }: Sce
       {kind === 'derivative' && <DerivativeVisual step={step} progress={progress} />}
       {kind === 'syntax' && <SyntaxVisual step={step} progress={progress} reducedMotion={reducedMotion} />}
       {kind === 'reading' && <ReadingVisual step={step} progress={progress} />}
+      {kind === 'math-step' && <MathStepVisual step={step} progress={progress} data={data} />}
       <div className="mt-3 text-right text-xs text-slate-300"><CreatorSignature /></div>
     </div>
   </div>

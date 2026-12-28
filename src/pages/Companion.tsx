@@ -5,6 +5,7 @@ import { db } from '../db/db'
 import { recordUnitMiss } from '../db/studyCenter'
 import { todayStr } from '../utils/date'
 import { pushToast } from '../store/toastStore'
+import MathFormulas from '../components/MathFormulas'
 
 const tables = {
   chinese:[
@@ -16,15 +17,6 @@ const tables = {
     ['但','只','但闻黄河流水鸣溅溅。译作只听见。'],
     ['交通','交错相通','阡陌交通，鸡犬相闻。这里说田间小路彼此连通。'],
     ['无论','更不必说','乃不知有汉，无论魏晋。不要按今天的意思翻译。']
-  ],
-  math:[
-    ['极限','变量趋近某值时的变化趋势','例：x 趋近 2 时，3x + 1 的极限为 7。'],
-    ['左极限','从小于 a 的一侧趋近 a','比较两侧极限时，先限定 x < a，再用对应表达式。'],
-    ['右极限','从大于 a 的一侧趋近 a','若左右极限存在但不相等，则该点的双侧极限不存在。'],
-    ['等价无穷小','两无穷小之比趋于 1','x → 0 时，sin x 与 x 等价。相加、相减时不能随意替换。'],
-    ['连续','极限等于函数值','函数在 a 有定义，且 x → a 时 f(x) → f(a)。'],
-    ['可去间断点','极限存在但函数未定义或取值不同','例如 f(x) = sin(x) / x 在 0 处未定义，补充 f(0) = 1 即可连续。'],
-    ['导数','差商的极限','f′(x) = lim (f(x+h) − f(x)) / h，其中 h → 0。'],
   ]
 }
 function ChineseDrill(){
@@ -68,9 +60,9 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
     {section==='practice'? <ChineseDrill/> : section==='exam' ? <div className="space-y-6">
       <h2>语文历年真题</h2><p>当前题库还没有语文原卷。</p>
       <Link className="academy-action" to="/practice?subject=chinese">练习文言文 →</Link>
-    </div>:<>
-      <h2 className="mb-6">{glossary?(subject==='chinese'?'文言字词':'术语与公式'):'文言文阅读'}</h2>
-      {(glossary ? tables[subject] : units.chinese.steps.map((s,i)=>[String(i+1).padStart(2,'0'),s.title,s.tip+'　'+s.example])).map(([term,meaning,example],i)=>
+    </div>:subject==='math' && glossary ? <MathFormulas/> : <>
+      <h2 className="mb-6">{glossary?'文言字词':'文言文阅读'}</h2>
+      {(glossary ? tables.chinese : units.chinese.steps.map((s,i)=>[String(i+1).padStart(2,'0'),s.title,s.tip+'　'+s.example])).map(([term,meaning,example],i)=>
         <details key={term} open={i===0}><summary><b>{term}</b>{meaning}</summary><p>{example}</p></details>)}
       <Link className="academy-action mt-8" to={'/practice?subject='+subject}>随机练习 →</Link>
     </>}
