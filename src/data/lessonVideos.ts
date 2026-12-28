@@ -16,18 +16,22 @@ export const LESSON_VOICE_OPTIONS = [
 export type LessonVoiceId = (typeof LESSON_VOICE_OPTIONS)[number]['id']
 export const DEFAULT_LESSON_VOICE: LessonVoiceId = 'male'
 
+// 神经配音版本：更新音轨后改动此值，强制浏览器跳过旧音频缓存。
+const VOICE_VERSION = '20261228-neural'
+
 const videoFor = (lessonId: string): LessonVideo => {
   const base = `/lesson-videos/051/${lessonId}`
   const voiceBase = `/lesson-videos/051/voices`
+  const voiceUrl = (id: string) => `${voiceBase}/${id}/${lessonId}.mp4?v=${VOICE_VERSION}`
   return {
     src: `${base}.mp4`,
     poster: `${base}.jpg`,
     captions: `${base}.vtt`,
     chapters: `${base}.chapters.vtt`,
     voices: {
-      male: `${voiceBase}/male/${lessonId}.mp4`,
-      warm: `${voiceBase}/warm/${lessonId}.mp4`,
-      bright: `${voiceBase}/bright/${lessonId}.mp4`,
+      male: voiceUrl('male'),
+      warm: voiceUrl('warm'),
+      bright: voiceUrl('bright'),
       original: `${base}.mp4`,
     },
   }
