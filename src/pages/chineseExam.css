@@ -74,6 +74,13 @@
   .zh-workspace .zh-answer-heading { flex-wrap: wrap; }
   .zh-workspace .zh-panel-reopen { top: 104px; }
 }
+/* 小屏：题号区限高，不挤压题干；左右停靠状态色共用同一套 tone，保持一致 */
+@media (max-width: 730px) {
+  .zh-workspace .zh-nav-scroll { max-height: 38vh; }
+  .zh-workspace .zh-question-card { padding: 12px; }
+  .zh-workspace .zh-answer-heading { padding: 6px 8px; }
+  .zh-workspace .zh-question-card .grid.gap-2 { gap: 8px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .zh-workspace * { transition: none !important; }
 }

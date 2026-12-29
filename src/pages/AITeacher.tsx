@@ -24,6 +24,8 @@ import { useAdaptiveViewport } from "../utils/adaptiveViewportContext";
 import { papers, loadDraft, paperQuestions, questionPoints, type ExamDraft } from "./zhExamStore";
 import "./aiTeacherZh.css";
 
+const EMPTY_MESSAGES: AiMessage[] = [];
+
 const SUBJECTS = [
   { value: "auto" as const, label: "自动识别" },
   { value: "english" as const, label: "英语" },
@@ -163,7 +165,11 @@ export default function AITeacher() {
         : Promise.resolve([]),
     [active?.id],
   );
-  const messages = queriedMessages ?? [];
+  const messages = queriedMessages ?? EMPTY_MESSAGES;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [subject, setSubject] = useState<AiSubject>(scope || "auto");
   const [channel, setChannel] = useState<AiChannel>(() =>
     getPreferredAiChannel(),
@@ -267,19 +273,19 @@ export default function AITeacher() {
   // 开启树模式时，把旧线性对话按时间连成一条链，之后即可从任意消息分叉。
   useEffect(() => {
     if (!treeMode || !isChineseScope || !active?.id || migratedTreeRef.current.has(active.id)) return;
-    const roots = messages.filter(item => !item.parentId);
+    const roots = messagesRef.current.filter(item => !item.parentId);
     if (roots.length <= 1) { migratedTreeRef.current.add(active.id); return; }
     void db.transaction('rw', db.aiMessages, async () => {
       for (let i = 1; i < roots.length; i++) await db.aiMessages.update(roots[i].id, { parentId: roots[i - 1].id });
     }).then(() => { migratedTreeRef.current.add(active.id); });
-  }, [treeMode, isChineseScope, active?.id, messages]);
+  }, [treeMode, isChineseScope, active?.id, messages.length]);
   useEffect(() => {
     const pane = messageScrollRef.current;
     if (!pane) return;
     if (pendingScrollRef.current !== null) {
       const target = pendingScrollRef.current;
       if (target > 0 && messages.length === 0) {
-        if (!active) { pendingScrollRef.current = null; pane.scrollTop = 0; }
+        if (!activeRef.current) { pendingScrollRef.current = null; pane.scrollTop = 0; }
         return;
       }
       pane.scrollTop = target;
@@ -374,6 +380,8 @@ export default function AITeacher() {
         : readiness.tone === "amber"
           ? "border-amber-200 bg-amber-50 text-amber-700"
           : "border-slate-200 bg-slate-50 text-slate-600";
+  /** 语文模式明确标出「服务未就绪」，避免未配置 / 断网时误以为白屏；非语文分支文案不变。 */
+  const readinessLabel = isChineseScope && !readiness.ready ? `服务未就绪 · ${readiness.title}` : readiness.title;
 
   /** 直接读取本机语文真题答卷，供 AI 老师针对性辅导；模拟考试进行中不附参考答案。 */
   const answerDrafts = useMemo(() => {
@@ -469,7 +477,7 @@ export default function AITeacher() {
   const sendCore = async () => {
     if (sending || (!text.trim() && !images.length)) return;
     if (!readiness.ready) {
-      setError(`${readiness.title}：${readiness.detail}`);
+      setError(`${readinessLabel}：${readiness.detail}`);
       return;
     }
     setSending(true);
@@ -687,18 +695,15 @@ export default function AITeacher() {
         scope === "math" ? "检查我的推导过程" : "帮我修改英语作文",
         "只给提示，先别公布答案",
       ];
-  const messageById = useMemo(() => new Map(messages.map(item => [item.id, item])), [messages]);
-  const childrenMap = useMemo(() => {
-    const map = new Map<string | null, AiMessage[]>();
-    for (const item of messages) {
-      const key = item.parentId || null;
-      const list = map.get(key) || [];
-      list.push(item);
-      map.set(key, list);
-    }
-    for (const list of map.values()) list.sort((a, b) => a.createdAt - b.createdAt);
-    return map;
-  }, [messages]);
+  const messageById = new Map(messages.map(item => [item.id, item]));
+  const childrenMap = new Map<string | null, AiMessage[]>();
+  for (const item of messages) {
+    const key = item.parentId || null;
+    const list = childrenMap.get(key) || [];
+    list.push(item);
+    childrenMap.set(key, list);
+  }
+  for (const list of childrenMap.values()) list.sort((a, b) => a.createdAt - b.createdAt);
   const pathToMessage = (id: string | null): AiMessage[] => {
     const path: AiMessage[] = [];
     const seen = new Set<string>();
@@ -716,7 +721,6 @@ export default function AITeacher() {
   const visibleMessages = treeMode && effectiveViewId ? pathToMessage(effectiveViewId) : messages;
   const branchPoints = [...childrenMap.values()].filter(list => list.length > 1).length;
   const forkTarget = treeMode && effectiveViewId ? messageById.get(effectiveViewId) : null;
-  const lastMessageId = messages.length ? messages[messages.length - 1].id : null;
   const forkFrom = (id: string) => {
     setViewMessageId(id);
     const pane = messageScrollRef.current;
@@ -895,7 +899,7 @@ export default function AITeacher() {
           className={`ai-service-status mx-4 mt-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-xs sm:mx-6 ${statusTone}`}
           role="status"
         >
-          <span className="font-semibold">● {readiness.title}</span>
+          <span className="font-semibold">● {readinessLabel}</span>
           {!shortViewport && (
             <span className="ai-service-detail opacity-80">
               {readiness.detail}
@@ -1115,7 +1119,7 @@ export default function AITeacher() {
             <section
               className={`rounded-xl border p-3 text-xs leading-6 ${statusTone}`}
             >
-              <p className="font-semibold">{readiness.title}</p>
+              <p className="font-semibold">{readinessLabel}</p>
               <p>{readiness.detail}</p>
               <div className="mt-1 flex flex-wrap gap-3">
                 {serviceActions}

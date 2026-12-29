@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { units, type StudyStep } from '../data/studyUnits'
@@ -13,11 +13,13 @@ import './chineseExam.css'
 import './companion.css'
 import {
   papers, paperOf, paperFullScore, paperQuestions, loadQuestionMap, saveQuestionMap,
-  questionPoints, isMissingStem, isEssay, EXAM_DURATION_MINUTES,
+  questionPoints, isMissingStem, isEssay, hasVerifiedAnswer, hasOptions, answerOrPending, EXAM_DURATION_MINUTES,
   loadNavMemory, saveNavMemory, loadDraft, saveDraft, clearDraft, emptyDraft,
   loadRecords, addRecord, loadUnfinishedDrafts, visibleQuestions,
   type ExamDraft, type ExamMode, type ExamQuestion, type NavMemory, type NavPosition, type EssayMethod,
 } from './zhExamStore'
+
+const EMPTY_ASSETS: never[] = []
 
 const MATH_TABLES: [string, string, string][] = [
   ['极限', '变量趋近某值时的变化趋势', '例：x 趋近 2 时，3x + 1 的极限为 7。'],
@@ -87,7 +89,9 @@ function ChinesePractice() {
   }, [focusStep])
 
   const item = items[index] ?? items[0]
-  if (!item) return <div className="mx-auto w-full max-w-[1100px] px-[clamp(24px,4vw,65px)] py-10 text-sm text-[#506078]">暂无可练习的语文题目。</div>
+  if (!item) return <div className="mx-auto w-full max-w-[1100px] px-[clamp(24px,4vw,65px)] py-10 text-sm text-[#506078]">
+    该题型请在真题中练习。<Link to="/exam?subject=chinese" className="ml-2 font-semibold text-[#245476] underline">前往语文真题 →</Link>
+  </div>
 
   const { step, stage } = item
   const question = step[stage]
@@ -533,7 +537,7 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
     setPdfState('checking')
     void probePdf(paper.paperUrl).then(ready => { if (active) setPdfState(ready ? 'ready' : 'missing') })
     return () => { active = false }
-  }, [paper?.paperUrl, pdfNonce])
+  }, [paper, pdfNonce])
   if (!paper) return null
 
   return <div className="zh-exam-overview min-h-full bg-slate-50 p-4 md:p-6">
@@ -662,20 +666,19 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const [uploadBusy, setUploadBusy] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const paper = paperOf(year)
-  const assets = useLiveQuery(() => db.examAssets.where('attemptId').equals(assetAttemptId(year)).toArray(), [year], []) || []
-  const assetCounts = useMemo(() => {
-    const counts: Record<number, number> = {}
-    for (const asset of assets) counts[asset.questionNo] = (counts[asset.questionNo] || 0) + 1
-    return counts
-  }, [assets])
+  const assets = useLiveQuery(() => db.examAssets.where('attemptId').equals(assetAttemptId(year)).toArray(), [year]) ?? EMPTY_ASSETS
+  const assetCounts: Record<number, number> = {}
+  for (const asset of assets) assetCounts[asset.questionNo] = (assetCounts[asset.questionNo] || 0) + 1
   const questions = visibleQuestions(year, draft.scope, draft.section)
   const scorable = questions.filter(q => !isMissingStem(q))
   const allScorable = paperQuestions(year).filter(q => !isMissingStem(q))
   const fullScore = paperFullScore(year)
-  const scoreOf = (q: ExamQuestion, ratings: Record<number, boolean>, answers: Record<number, string>) =>
-    q.type === 'single'
+  const scoreOf = (q: ExamQuestion, ratings: Record<number, boolean>, answers: Record<number, string>) => {
+    if (!hasVerifiedAnswer(q)) return 0
+    return q.type === 'single'
       ? (answers[q.number] === q.answer ? questionPoints(q) : 0)
       : (ratings[q.number] === true ? questionPoints(q) : 0)
+  }
   const current = questions[Math.min(draft.index, Math.max(0, questions.length - 1))]
   const marks = Array.isArray(draft.marks) ? draft.marks : []
   const essayMethods = draft.essayMethods || {}
@@ -699,15 +702,17 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       const ratings = { ...draft.ratings }
       if (draft.mode === 'practice' && (draft.answerMode || 'instant') === 'instant' && !auto) {
         for (const q of scorable) {
-          // 即时对答案模式：只把「有作答但未自评」的主观/填空题默认记为待判错；未作答的不算错题。
-          if (q.type !== 'single' && ratings[q.number] === undefined && draft.answers[q.number]?.trim()) ratings[q.number] = false
+          // 仅对有已核实参考答案的填空题自动核对；主观题/作文与缺答案题一律不自动判错。
+          if (q.type === 'blank' && hasVerifiedAnswer(q) && ratings[q.number] === undefined && draft.answers[q.number]?.trim()) {
+            ratings[q.number] = draft.answers[q.number].trim() === q.answer.trim()
+          }
         }
       }
       let wrongCount = 0
       if (!draft.recorded) {
         const recordedWrong = loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []
         for (const q of allScorable) {
-          if (q.type === 'subjective') continue
+          if (q.type === 'subjective' || !hasVerifiedAnswer(q)) continue
           const mine = draft.answers[q.number] || ''
           const isWrong = q.type === 'single' ? mine !== q.answer : ratings[q.number] === false
           if (isWrong && mine.trim() && !recordedWrong.includes(q.number)) {
@@ -742,24 +747,26 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     }
   }
 
+  const submitRef = useRef(submit)
+  submitRef.current = submit
   useEffect(() => {
     if (draft.stage !== 'taking') return
     const checkDeadline = () => {
       const tick = Date.now()
       setNow(tick)
-      if (draft.mode === 'exam' && draft.deadlineAt && tick >= draft.deadlineAt) void submit(true)
+      if (draft.mode === 'exam' && draft.deadlineAt && tick >= draft.deadlineAt) void submitRef.current(true)
     }
     checkDeadline()
     const timer = setInterval(checkDeadline, 1000)
     return () => clearInterval(timer)
-  }, [draft.stage, draft.mode, draft.deadlineAt, draft.answers, draft.recorded])
+  }, [draft.stage, draft.mode, draft.deadlineAt])
   useEffect(() => {
     if (!paper) return
     let active = true
     setPdfState('checking')
     void probePdf(paper.paperUrl).then(ready => { if (active) setPdfState(ready ? 'ready' : 'missing') })
     return () => { active = false }
-  }, [paper?.paperUrl, pdfNonce])
+  }, [paper, pdfNonce])
   useEffect(() => {
     if (draft.stage !== 'taking') return
     const persist = () => { saveDraft(draft) }
@@ -773,7 +780,9 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       window.removeEventListener('beforeunload', beforeUnload)
     }
   }, [draft, draft.stage])
-  useEffect(() => { updateNav({ index: draft.index, mode: draft.mode, scope: draft.scope, section: draft.section }) }, [draft.index, draft.mode, draft.scope, draft.section])
+  const updateNavRef = useRef(updateNav)
+  updateNavRef.current = updateNav
+  useEffect(() => { updateNavRef.current({ index: draft.index, mode: draft.mode, scope: draft.scope, section: draft.section }) }, [draft.index, draft.mode, draft.scope, draft.section])
 
   if (!paper) return null
 
@@ -792,7 +801,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     : q.subType === 'essay'
       ? Boolean(draft.answers[q.number]?.trim()) || (assetCounts[q.number] || 0) > 0
       : Boolean(draft.answers[q.number]?.trim()) || draft.ratings[q.number] !== undefined
-  const isQuestionWrong = (q: ExamQuestion) => draft.mode === 'practice' && canJudgeNow(q) && !isMissingStem(q) && q.type !== 'subjective'
+  const isQuestionWrong = (q: ExamQuestion) => draft.mode === 'practice' && canJudgeNow(q) && !isMissingStem(q) && hasVerifiedAnswer(q) && q.type !== 'subjective'
     && (q.type === 'single' ? Boolean(draft.answers[q.number]) && draft.answers[q.number] !== q.answer : draft.ratings[q.number] === false)
   const scoreParts = [
     { label: '选择题', list: allScorable.filter(q => q.type === 'single') },
@@ -801,8 +810,15 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     { label: '应用文', list: allScorable.filter(q => q.subType === 'practical') },
     { label: '作文', list: allScorable.filter(q => q.subType === 'essay') },
   ].filter(part => part.list.length > 0)
-  const totalScore = allScorable.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)
-  const wrongQuestions = allScorable.filter(q => q.type !== 'subjective' && (q.type === 'single'
+  const objectiveList = allScorable.filter(q => q.type !== 'subjective')
+  const subjectiveList = allScorable.filter(q => q.type === 'subjective')
+  const objectiveScore = objectiveList.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)
+  const objectiveMax = objectiveList.reduce((sum, q) => sum + questionPoints(q), 0)
+  const subjectiveScore = subjectiveList.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)
+  const subjectiveMax = subjectiveList.reduce((sum, q) => sum + questionPoints(q), 0)
+  const subjectiveUnchecked = subjectiveList.filter(q => !hasVerifiedAnswer(q) || draft.ratings[q.number] === undefined).length
+  const totalScore = objectiveScore + subjectiveScore
+  const wrongQuestions = allScorable.filter(q => q.type !== 'subjective' && hasVerifiedAnswer(q) && (q.type === 'single'
     ? Boolean(draft.answers[q.number]?.trim()) && draft.answers[q.number] !== q.answer
     : Boolean(draft.answers[q.number]?.trim()) && draft.ratings[q.number] === false))
   const unanswered = allScorable.filter(q => !isAnswered(q)).length
@@ -846,7 +862,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   }
 
   const recordWrongOnce = async (q: ExamQuestion, mine: string) => {
-    if (!mine.trim() || q.type === 'subjective') return
+    if (!mine.trim() || q.type === 'subjective' || !hasVerifiedAnswer(q)) return
     if ((loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []).includes(q.number)) return
     try {
       await recordWrongAnswer({
@@ -876,11 +892,13 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   if (draft.stage === 'result') {
     const resultList = paper.questions.filter(q => !isMissingStem(q))
     const resultCorrect = (q: ExamQuestion) => {
+      if (!hasVerifiedAnswer(q)) return false
       const mine = draft.answers[q.number] || ''
       const rating = draft.ratings[q.number]
       return q.type === 'single' ? Boolean(mine) && mine === q.answer : rating === true
     }
     const resultWrong = (q: ExamQuestion) => {
+      if (!hasVerifiedAnswer(q)) return false
       const mine = draft.answers[q.number] || ''
       const rating = draft.ratings[q.number]
       return q.type === 'single' ? Boolean(mine) && mine !== q.answer : rating === false
@@ -891,9 +909,21 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
           <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（自评，非官方成绩）' : '练习结果（自评）'}</h2>
-          <div className="mt-3 flex items-baseline gap-2"><span className="text-4xl font-semibold text-blue-600">{totalScore}</span><span className="text-sm text-slate-400">/ {fullScore} 分</span></div>
-          <p className="mt-2 text-xs leading-6 text-slate-500">{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：<b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b></span>)}</p>
-          <p className="mt-1 text-xs leading-6 text-slate-500">未作答 {unanswered} 题 · 错题 {wrongQuestions.length} 题{notice ? ` · ${notice}` : ''}。主观题可在下方逐题回顾中自评；只有有作答且判错的客观题才同步到语文错题本。</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-blue-100 bg-white p-3">
+              <p className="text-xs font-semibold text-[#245476]">客观题自动得分</p>
+              <p className="mt-1 text-2xl font-semibold text-blue-600">{objectiveScore}<span className="ml-1 text-xs font-normal text-slate-400">/ {objectiveMax} 分</span></p>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">仅按已核实参考答案自动判分；缺答案题不计对错。</p>
+            </div>
+            <div className="rounded-xl border border-amber-100 bg-white p-3">
+              <p className="text-xs font-semibold text-amber-800">主观题自评 / 未核对</p>
+              <p className="mt-1 text-2xl font-semibold text-amber-700">{subjectiveScore}<span className="ml-1 text-xs font-normal text-slate-400">/ {subjectiveMax} 分 · 未核对 {subjectiveUnchecked} 题</span></p>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">按评分标准自行核对，不计入自动统计；作文按评分标准自行核对，不计入自动统计。</p>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-xs text-slate-500">卷面合计（含主观自评）</span><span className="text-3xl font-semibold text-slate-900">{totalScore}</span><span className="text-sm text-slate-400">/ {fullScore} 分</span></div>
+          <p className="mt-2 text-xs leading-6 text-slate-500">分项明细（含自评）：{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：<b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b></span>)}</p>
+          <p className="mt-1 text-xs leading-6 text-slate-500">未作答 {unanswered} 题 · 错题 {wrongQuestions.length} 题{notice ? ` · ${notice}` : ''}。主观题可在下方逐题回顾中自评或标记「待核对」；只有有作答、有已核实参考答案且判错的客观题才同步到语文错题本。</p>
         </div>
         <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -918,17 +948,18 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             const right = resultCorrect(q), wrong = resultWrong(q)
             return <div className={`mt-4 rounded-2xl border p-4 ${right ? 'border-emerald-200 bg-emerald-50/40' : wrong ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-slate-50/60'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold leading-7"><span className="mr-2 text-blue-600">第 {q.number} 题 · {q.section}</span><span className={right ? 'text-emerald-700' : wrong ? 'text-red-700' : 'text-slate-500'}>{right ? '答对' : wrong ? '答错' : '待自评 / 未答'}</span></h4>
+                <h4 className="text-sm font-semibold leading-7"><span className="mr-2 text-blue-600">第 {q.number} 题 · {q.section}</span><span className={right ? 'text-emerald-700' : wrong ? 'text-red-700' : 'text-slate-500'}>{right ? '答对' : wrong ? '答错' : (q.type === 'subjective' || !hasVerifiedAnswer(q)) && rating === undefined ? '待核对' : '待自评 / 未答'}</span></h4>
                 <button type="button" onClick={() => setFocusedQuestion(null)} className="text-xs text-slate-500">收起</button>
               </div>
               <p className="mt-2 text-sm leading-7 text-slate-800">{q.question}</p>
               <div className="mt-2 grid gap-2 text-xs leading-6 text-slate-500 sm:grid-cols-2">
                 <p>我的答案：<b className={wrong ? 'text-red-600' : 'text-slate-900'}>{mine.trim() || (isEssayQuestion && assetCounts[q.number] ? `已上传 ${assetCounts[q.number]} 份手写附件` : '（未作答）')}</b></p>
-                <p>参考答案：<b className="text-emerald-700">{q.answer || '暂无可核实参考答案，请自行核对'}</b></p>
+                <p>参考答案：<b className={hasVerifiedAnswer(q) ? 'text-emerald-700' : 'text-slate-500'}>{answerOrPending(q)}</b></p>
               </div>
               {renderEssayAssets(q.number)}
-              {q.analysis && <p className="mt-1 text-xs leading-6 text-slate-500">解析：{q.analysis}</p>}
-              {q.type !== 'single' && <div className="mt-2 flex flex-wrap items-center gap-2">
+              {q.analysis?.trim() && <p className="mt-1 text-xs leading-6 text-slate-500">解析：{q.analysis}</p>}
+              {!hasVerifiedAnswer(q) && <p className="mt-2 text-xs leading-6 text-slate-500">{isEssayQuestion ? '作文按评分标准自行核对，不计入自动统计；参考答案待补。' : '参考答案待补，不自动判错，请对照原卷 PDF 自行核对。'}</p>}
+              {q.type !== 'single' && hasVerifiedAnswer(q) && <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-slate-400">自评：</span>
                 <button type="button" aria-pressed={rating === true} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(q.number, true)}>答对了</button>
                 <button type="button" aria-pressed={rating === false} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(q.number, false)}>答错了{mine.trim() && q.type !== 'subjective' ? '（加入错题本）' : ''}</button>
@@ -950,14 +981,14 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   }
 
   const picked = current ? draft.answers[current.number] : undefined
-  const choiceGraded = draft.mode === 'practice' && answerMode === 'instant' && current?.type === 'single' && Boolean(picked)
+  const choiceGraded = draft.mode === 'practice' && answerMode === 'instant' && current?.type === 'single' && Boolean(picked) && hasVerifiedAnswer(current)
   const manualRevealed = draft.mode === 'practice' && answerMode === 'manual' && current?.type === 'single' && revealed.includes(current.number)
   const selfRevealed = draft.mode === 'practice' && current && current.type !== 'single' && !isEssay(current) && (draft.ratings[current.number] !== undefined || (answerMode === 'manual' && revealed.includes(current.number)))
   const currentWrong = draft.mode === 'practice' && current && isQuestionWrong(current)
   const filtered = questions.filter(q => navFilter === 'all'
     || (navFilter === 'marked' ? marks.includes(q.number) : !isAnswered(q)))
   const sections = [...new Set(filtered.map(q => q.section))]
-  const isQuestionCorrect = (q: ExamQuestion) => draft.mode === 'practice' && canJudgeNow(q) && !isMissingStem(q) && q.type !== 'subjective'
+  const isQuestionCorrect = (q: ExamQuestion) => draft.mode === 'practice' && canJudgeNow(q) && !isMissingStem(q) && hasVerifiedAnswer(q) && q.type !== 'subjective'
     && (q.type === 'single' ? Boolean(draft.answers[q.number]) && draft.answers[q.number] === q.answer : draft.ratings[q.number] === true)
   const jumpTo = (questionNumber: number) => {
     const index = questions.findIndex(item => item.number === questionNumber)
@@ -988,10 +1019,10 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               : right ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
               : answered ? 'border-blue-200 bg-blue-50 text-blue-700'
               : 'border-slate-200 bg-white text-slate-500'
-            return <button type="button" key={q.id} disabled={missing} aria-current={index === draft.index ? 'true' : undefined}
-              aria-label={`第 ${q.number} 题${right ? '，答对' : wrong ? '，答错' : answered ? '，已作答' : '，未作答'}${marked ? '，已标记' : ''}`}
+            return <button type="button" key={q.id} aria-current={index === draft.index ? 'true' : undefined}
+              aria-label={`第 ${q.number} 题${missing ? '，题干缺失' : right ? '，答对' : wrong ? '，答错' : answered ? '，已作答' : '，未作答'}${marked ? '，已标记' : ''}`}
               onClick={() => jumpTo(q.number)}
-              className={`relative min-h-9 rounded-lg border px-1 text-[11px] ${tone} ${missing ? 'opacity-40' : ''}`}>
+              className={`relative min-h-9 rounded-lg border px-1 text-[11px] ${tone} ${missing ? 'opacity-70' : ''}`}>
               {q.number}{marked && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />}
             </button>
           })}
@@ -1083,13 +1114,18 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                 <button type="button" onClick={() => toggleMark(current.number)} className={`rounded-lg border px-3 py-2 text-xs ${marks.includes(current.number) ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 text-slate-500'}`}>{marks.includes(current.number) ? '取消标记' : '标记复查'}</button>
               </div>
             </div>
-            {isMissingStem(current) ? <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-800">此题题干暂缺，不计入得分，也不写入错题本。参考答案：{current.answer}。</div> : <>
+            {isMissingStem(current) ? <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-800">
+              <p className="font-semibold">此题题干暂缺，请对照原卷 PDF 查看完整题面</p>
+              {!hasOptions(current) && <p className="mt-1 font-semibold">本题选项见原卷 PDF</p>}
+              <p className="mt-1">题干 / 选项缺失的题不计入自动得分，也不写入错题本；{hasVerifiedAnswer(current) ? '参考答案：' + current.answer : '参考答案待补。'}</p>
+              <a href={current.sourcePaperUrl || paper?.paperUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-white px-3 font-semibold text-[#245476]">查看原卷 PDF →</a>
+            </div> : <>
               <h3 className="mt-5 text-base font-medium leading-8 text-slate-800 whitespace-pre-line">{current.question}</h3>
               {current.material && <details open={current.material.length <= 1200} className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
                 <summary className="cursor-pointer text-xs font-semibold text-slate-600">题干材料（点击展开 / 收起）</summary>
                 <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-line text-xs leading-6 text-slate-700">{current.material}</p>
               </details>}
-              {current.type === 'single' && <div className="mt-5 grid gap-2">
+              {current.type === 'single' && (hasOptions(current) ? <div className="mt-5 grid gap-2">
                 {(current.options || []).map((option, i) => {
                   const letter = 'ABCD'[i]
                   const isCorrect = letter === current.answer
@@ -1100,17 +1136,21 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                     className={`flex min-h-11 items-start gap-3 rounded-xl border px-4 py-2.5 text-left text-sm leading-6 ${cls}`}
                     onClick={() => {
                       update({ answers: { ...draft.answers, [current.number]: letter } })
-                      if (draft.mode === 'practice' && answerMode === 'instant' && letter !== current.answer) void recordWrongOnce(current, letter)
+                      if (draft.mode === 'practice' && answerMode === 'instant' && hasVerifiedAnswer(current) && letter !== current.answer) void recordWrongOnce(current, letter)
                     }}>
                     <b className="shrink-0">{letter}</b><span>{option}</span>
                   </button>
                 })}
-              </div>}
+              </div> : <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-800">
+                <p className="font-semibold">本题选项见原卷 PDF</p>
+                <p className="mt-1">选项尚未录入题库，不提供空按钮、不计入自动判分与错题本。</p>
+                <a href={current.sourcePaperUrl || paper?.paperUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-white px-3 font-semibold text-[#245476]">查看原卷 PDF →</a>
+              </div>)}
               {(current.type === 'blank' || (current.type === 'subjective' && !isEssay(current))) && <>
                 <textarea className="mt-5 w-full min-h-24 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" aria-label={`第 ${current.number} 题答案`} value={draft.answers[current.number] || ''}
                   onChange={event => update({ answers: { ...draft.answers, [current.number]: event.target.value } })}
                   placeholder={current.type === 'subjective' ? '按要点写下你的作答……' : '写下你的答案……'} />
-                <p className="mt-2 text-[11px] text-slate-400">{draft.mode === 'exam' ? '考试模式不即时判分，交卷后统一核对参考答案并自评。' : answerMode === 'instant' ? '即时对答案：选择题选完即显示参考答案与解析；填空与主观题点「对照参考答案自评」。' : '自主对答案：随时点「对答案」查看本题参考答案与解析，不受作答顺序限制。'}</p>
+                <p className="mt-2 text-[11px] text-slate-400">{!hasVerifiedAnswer(current) ? '参考答案待补：不自动判对错，请对照原卷 PDF 自行核对。' : current.type === 'subjective' ? '主观题按评分标准自行核对，不计入自动统计；参考答案与解析供对照。' : draft.mode === 'exam' ? '考试模式不即时判分，交卷后统一核对参考答案并自评。' : answerMode === 'instant' ? '即时对答案：选择题选完即显示参考答案与解析；填空题点「对照参考答案自评」。' : '自主对答案：随时点「对答案」查看本题参考答案与解析，不受作答顺序限制。'}</p>
               </>}
               {isEssay(current) && <div className="mt-5 space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1147,20 +1187,21 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                 </div>}
               </div>}
               {choiceGraded && <div className={`mt-5 rounded-2xl border p-4 text-xs leading-6 ${picked === current.answer ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : 'border-red-200 bg-red-50/70 text-red-900'}`} role="status">
-                <p className="font-semibold">参考答案：{current.answer}　{picked === current.answer ? '回答正确' : `你的选择：${picked}（已加入语文错题本）`}</p>
-                <p className="mt-1">解析：{current.analysis}</p>
+                <p className="font-semibold">参考答案：{answerOrPending(current)}　{picked === current.answer ? '回答正确' : `你的选择：${picked}（已加入语文错题本）`}</p>
+                {current.analysis?.trim() && <p className="mt-1">解析：{current.analysis}</p>}
               </div>}
-              {manualRevealed && <div className={`mt-5 rounded-2xl border p-4 text-xs leading-6 ${picked === current.answer ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : picked ? 'border-red-200 bg-red-50/70 text-red-900' : 'border-blue-200 bg-blue-50/70 text-blue-900'}`} role="status">
-                <p className="font-semibold">参考答案：{current.answer || '暂无可核实参考答案，请自行核对'}　{picked ? (picked === current.answer ? '回答正确' : `你的选择：${picked}（答错，交卷后计入语文错题本）`) : '尚未作答'}</p>
-                <p className="mt-1">解析：{current.analysis}</p>
+              {manualRevealed && <div className={`mt-5 rounded-2xl border p-4 text-xs leading-6 ${!hasVerifiedAnswer(current) ? 'border-blue-200 bg-blue-50/70 text-blue-900' : picked === current.answer ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : picked ? 'border-red-200 bg-red-50/70 text-red-900' : 'border-blue-200 bg-blue-50/70 text-blue-900'}`} role="status">
+                <p className="font-semibold">参考答案：{answerOrPending(current)}　{!hasVerifiedAnswer(current) ? '不自动判错，请对照原卷核对' : picked ? (picked === current.answer ? '回答正确' : `你的选择：${picked}（答错，交卷后计入语文错题本）`) : '尚未作答'}</p>
+                {current.analysis?.trim() && <p className="mt-1">解析：{current.analysis}</p>}
               </div>}
               {selfRevealed && (() => {
+                const verified = hasVerifiedAnswer(current)
                 const rated = draft.ratings[current.number] !== undefined
-                const tone = !rated ? 'border-blue-200 bg-blue-50/70 text-blue-900' : draft.ratings[current.number] ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : 'border-red-200 bg-red-50/70 text-red-900'
+                const tone = !verified || !rated ? 'border-blue-200 bg-blue-50/70 text-blue-900' : draft.ratings[current.number] ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : 'border-red-200 bg-red-50/70 text-red-900'
                 return <div className={`mt-5 rounded-2xl border p-4 text-xs leading-6 ${tone}`} role="status">
-                  <p className="font-semibold">参考答案：{current.answer || '暂无可核实参考答案，请自行核对'}　{!rated ? '请按要点自评' : draft.ratings[current.number] ? '自评答对' : '自评答错（有作答已加入语文错题本）'}</p>
-                  <p className="mt-1">解析：{current.analysis}</p>
-                  {draft.mode === 'practice' && <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <p className="font-semibold">参考答案：{answerOrPending(current)}　{!verified ? '不自动判错，请对照原卷或评分标准自行核对' : !rated ? (isEssay(current) ? '按评分标准自行核对，不计入自动统计' : '请按要点自评') : draft.ratings[current.number] ? '自评答对' : '自评答错（有作答已加入语文错题本）'}</p>
+                  {current.analysis?.trim() && <p className="mt-1">解析：{current.analysis}</p>}
+                  {draft.mode === 'practice' && verified && <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span>{rated ? '改判：' : '自评：'}</span>
                     <button type="button" aria-pressed={draft.ratings[current.number] === true} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(current.number, true)}>答对了</button>
                     <button type="button" aria-pressed={draft.ratings[current.number] === false} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(current.number, false)}>答错了</button>
@@ -1171,7 +1212,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
               {currentWrong && <span className="text-xs text-red-600">本题判错</span>}
               <button type="button" disabled={draft.index === 0} onClick={() => update({ index: draft.index - 1 })} className={`${btn} flex-1`}>上一题</button>
-              {draft.mode === 'practice' && answerMode === 'instant' && current.type !== 'single' && !isEssay(current) && !isMissingStem(current) && draft.ratings[current.number] === undefined && <button type="button" onClick={() => void rateBlank(current.number, current.answer ? draft.answers[current.number]?.trim() === current.answer.trim() : true)} className={btn}>对照参考答案自评</button>}
+              {draft.mode === 'practice' && answerMode === 'instant' && current.type !== 'single' && !isEssay(current) && !isMissingStem(current) && hasVerifiedAnswer(current) && draft.ratings[current.number] === undefined && <button type="button" onClick={() => void rateBlank(current.number, draft.answers[current.number]?.trim() === current.answer.trim())} className={btn}>对照参考答案自评</button>}
               {draft.mode === 'practice' && answerMode === 'manual' && !isEssay(current) && !isMissingStem(current) && <button type="button" onClick={() => toggleReveal(current.number)} className={btn}>{revealed.includes(current.number) ? '收起答案' : '对答案'}</button>}
               <span className="text-xs tabular-nums text-slate-400">{draft.index + 1}/{questions.length}</span>
               {draft.index < questions.length - 1
@@ -1252,12 +1293,14 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
     saveDraft(next)
   }
   const restoringRef = useRef(nav.scrollTop > 0)
+  const navScrollTopRef = useRef(nav.scrollTop)
+  navScrollTopRef.current = nav.scrollTop
   const suppressScrollRef = useRef(0)
   useEffect(() => {
     const pane = document.querySelector<HTMLElement>('.app-main')
-    if (!pane || nav.scrollTop <= 0) { restoringRef.current = false; return }
+    if (!pane || navScrollTopRef.current <= 0) { restoringRef.current = false; return }
     const id = requestAnimationFrame(() => {
-      pane.scrollTop = nav.scrollTop
+      pane.scrollTop = navScrollTopRef.current
       window.setTimeout(() => { restoringRef.current = false }, 250)
     })
     return () => cancelAnimationFrame(id)

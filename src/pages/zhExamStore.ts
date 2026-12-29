@@ -77,8 +77,14 @@ export const papers: ExamPaper[] = [...(examData as unknown as { papers: ExamPap
   }))
   .sort((a, b) => b.year - a.year)
 export const MISSING_STEM = 'stem-missing-in-source-pdf'
-export const isMissingStem = (q: ExamQuestion) => q.verification === MISSING_STEM
+/** 题干缺失的题（含公开文本仅留「题面见原卷 PDF」兜底的题）不计入自动判分与错题本。 */
+export const isMissingStem = (q: ExamQuestion) => q.verification === MISSING_STEM || /题面见原卷\s*PDF/.test(q.question || '')
 export const isEssay = (q: ExamQuestion) => q.type === 'subjective' && q.subType === 'essay'
+/** 已核实参考答案，空串表示「参考答案待补」,不自动判对错。 */
+export const hasVerifiedAnswer = (q: ExamQuestion) => Boolean(q.answer && q.answer.trim())
+/** 选项已入库；空数组时前端只提示看原卷，不渲染空按钮。 */
+export const hasOptions = (q: ExamQuestion) => Array.isArray(q.options) && q.options.length > 0
+export const answerOrPending = (q: ExamQuestion) => hasVerifiedAnswer(q) ? q.answer : '参考答案待补'
 export const paperOf = (year: number | null) => papers.find(p => p.year === year) || null
 
 /** 单题分值：客观题每题 1 分，主观题取归一化后的卷面分值。 */
