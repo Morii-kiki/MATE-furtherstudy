@@ -69,7 +69,7 @@ export interface AdminQuestionBankStats {
 
 export interface AdminQuestionSummary {
   id: string
-  subject: 'english' | 'math'
+  subject: 'english' | 'math' | 'chinese'
   type: 'single' | 'blank' | 'judge'
   practiceType: string | null
   question: string
@@ -164,7 +164,7 @@ export interface AdminQuestionFacets {
   interactionTypes: Array<{ value: string; count: number }>
   sources: Array<{ value: string; count: number }>
   statuses: Array<{ value: string; count: number }>
-  practiceTypes: Array<{ value: string; subject: 'english' | 'math'; interactionType: string; count: number }>
+  practiceTypes: Array<{ value: string; subject: 'english' | 'math' | 'chinese'; interactionType: string; count: number }>
 }
 
 export interface AdminAiProvider {

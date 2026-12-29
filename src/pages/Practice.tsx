@@ -3,7 +3,7 @@ import { LEARNING_PATH_NODES } from '../utils/learningPath'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db } from '../db/db'
-import type { PracticeType, Question, QuestionSource, Subject } from '../db/types'
+import type { Course, PracticeType, Question, QuestionSource } from '../db/types'
 import {
   ALL_QUESTIONS,
   PRACTICE_TYPES,
@@ -38,28 +38,45 @@ const TYPE_COLORS: Record<string, string> = {
   rose: 'border-rose-200 bg-rose-50 text-rose-700',
 }
 
-const DEFAULT_TYPES: Record<Subject, PracticeType[]> = {
+const DEFAULT_TYPES: Record<Course, PracticeType[]> = {
   english: ['english-reading-choice', 'english-cloze'],
   math: ['math-choice', 'math-fill'],
+  chinese: ['chinese-choice', 'chinese-fill'],
 }
 
-const SUBJECT_COPY: Record<Subject, { label: string; subtitle: string; mark: string }> = {
+const SUBJECT_COPY: Record<Course, { label: string; subtitle: string; mark: string }> = {
   english: { label: '英语', subtitle: '8 类官方题型', mark: 'EN' },
   math: { label: '高等数学', subtitle: '4 类官方题型', mark: 'MATH' },
+  chinese: { label: '大学语文', subtitle: '4 类官方题型', mark: 'CN' },
 }
 
 const SOURCE_ORDER: UsableSource[] = ['historical', 'simulation', 'third-party']
+const defaultSourcesFor = (subject: Course): UsableSource[] => subject === 'math'
+  ? ['historical', 'simulation', 'third-party']
+  : subject === 'chinese' ? ['simulation'] : ['historical', 'simulation']
 
 const estimateMinutes = (questions: Question[]) => Math.max(1, Math.round(questions.reduce((sum, question) => sum + (question.estimatedMinutes || 1.5), 0)))
+const formatQuestionAnswer = (question: Question, value?: string) => {
+  if (!value) return '未作答'
+  if (question.type === 'single' && /^[A-Z]$/.test(value)) {
+    const index = value.charCodeAt(0) - 65
+    return `${value}. ${question.options?.[index] ?? ''}`.trim()
+  }
+  return value
+}
+const SUBMITTED_ANSWER = '__submitted__'
+const isGradedPracticeAnswer = (question: Question, value?: string) => question.type === 'single'
+  || value === '__self_correct__'
+  || value === '__self_wrong__'
 
 export default function Practice() {
   const [searchParams, setSearchParams] = useSearchParams()
   const routePreset = searchParams.toString()
   const [bankReady, setBankReady] = useState(false)
   const [questionBank, setQuestionBank] = useState<PublishedQuestionBank>({ questions: ALL_QUESTIONS, release: null, source: 'fallback' })
-  const [subject, setSubject] = useState<Subject>('english')
+  const [subject, setSubject] = useState<Course>('english')
   const [selectedTypes, setSelectedTypes] = useState<PracticeType[]>(DEFAULT_TYPES.english)
-  const [selectedSources, setSelectedSources] = useState<UsableSource[]>(['historical', 'simulation'])
+  const [selectedSources, setSelectedSources] = useState<UsableSource[]>(() => defaultSourcesFor('english'))
   const [count, setCount] = useState(10)
   const [phase, setPhase] = useState<Phase>('setup')
   const [questions, setQuestions] = useState<Question[]>([])
@@ -70,6 +87,7 @@ export default function Practice() {
   const [xpGained, setXpGained] = useState(0)
   const [addedSet, setAddedSet] = useState<Set<string>>(new Set())
   const [finishing, setFinishing] = useState(false)
+  const [reviewSaving, setReviewSaving] = useState<string | null>(null)
   // 已实时写入错题本的题目，结算时不再重复记录。
   const recordedMistakes = useRef<Set<string>>(new Set())
 
@@ -78,6 +96,7 @@ export default function Practice() {
   const subjectTypes = useMemo(() => PRACTICE_TYPES.filter((item) => item.subject === subject), [subject])
   const poolSize = useMemo(() => practicePool({ subject, types: selectedTypes, sources: selectedSources }, pool).length, [pool, subject, selectedTypes, selectedSources])
   const trueCount = useMemo(() => pool.filter((question) => question.subject === subject && question.source === 'historical').length, [pool, subject])
+  const subjectTotal = useMemo(() => pool.filter((question) => question.subject === subject).length, [pool, subject])
 
   const selectedMeta = selectedTypes.map((type) => PRACTICE_TYPES.find((item) => item.id === type)).filter(Boolean)
   const estimated = Math.max(1, Math.round(selectedMeta.reduce((sum, item) => sum + ((item?.officialPoints || 0) / Math.max(1, item?.officialCount || 1)), 0) * Math.min(count, poolSize) / Math.max(1, selectedMeta.length) * 0.65))
@@ -88,26 +107,29 @@ export default function Practice() {
 
   useEffect(() => {
     const params = new URLSearchParams(routePreset)
-    const nextSubject: Subject = params.get('subject') === 'math' ? 'math' : 'english'
+    const nextSubject: Course = params.get('subject') === 'math' ? 'math' : params.get('subject') === 'chinese' ? 'chinese' : 'english'
     const requestedTypes = (params.get('types') || '').split(',').filter((type): type is PracticeType => PRACTICE_TYPES.some((item) => item.id === type && item.subject === nextSubject))
     const preset = params.get('preset')
     setSubject(nextSubject)
-    setSelectedSources(nextSubject === 'math' ? ['historical', 'simulation', 'third-party'] : ['historical', 'simulation'])
+    setSelectedSources(defaultSourcesFor(nextSubject))
     if (nextSubject === 'math' && Object.hasOwn(mathTopics, params.get('topic') || '')) {
       setSelectedTypes(PRACTICE_TYPES.filter(item => item.subject === 'math').map(item => item.id))
       setCount(5)
     } else if (preset === 'warmup') {
-      setSelectedTypes(nextSubject === 'english' ? ['english-cloze', 'english-banked-cloze'] : ['math-choice', 'math-fill'])
+      setSelectedTypes(nextSubject === 'english' ? ['english-cloze', 'english-banked-cloze'] : nextSubject === 'chinese' ? ['chinese-choice', 'chinese-fill'] : ['math-choice', 'math-fill'])
       setSelectedSources(['simulation'])
       setCount(5)
     } else if (preset === 'truth') {
       setSelectedTypes(PRACTICE_TYPES.filter((item) => item.subject === nextSubject).map((item) => item.id))
-      setSelectedSources(['historical'])
+      setSelectedSources(nextSubject === 'chinese' ? ['simulation'] : ['historical'])
       setCount(10)
     } else if (preset === 'mixed') {
       setSelectedTypes(nextSubject === 'english'
         ? ['english-reading-choice', 'english-reading-match', 'english-cloze', 'english-short-answer']
-        : ['math-choice', 'math-fill', 'math-calculation'])
+        : nextSubject === 'chinese'
+          ? ['chinese-choice', 'chinese-fill', 'chinese-reading']
+          : ['math-choice', 'math-fill', 'math-calculation'])
+      setSelectedSources(defaultSourcesFor(nextSubject))
       setCount(15)
     } else {
       setSelectedTypes(requestedTypes.length ? requestedTypes : DEFAULT_TYPES[nextSubject])
@@ -138,18 +160,18 @@ export default function Practice() {
 
   const applyPreset = (preset: 'warmup' | 'truth' | 'mixed') => {
     if (preset === 'warmup') {
-      setSelectedTypes(subject === 'english' ? ['english-cloze', 'english-banked-cloze'] : ['math-choice', 'math-fill'])
+      setSelectedTypes(subject === 'english' ? ['english-cloze', 'english-banked-cloze'] : subject === 'chinese' ? ['chinese-choice', 'chinese-fill'] : ['math-choice', 'math-fill'])
       setSelectedSources(['simulation'])
       setCount(5)
     } else if (preset === 'truth') {
       setSelectedTypes(subjectTypes.map((item) => item.id))
-      setSelectedSources(['historical'])
+      setSelectedSources(subject === 'chinese' ? ['simulation'] : ['historical'])
       setCount(10)
     } else {
       setSelectedTypes(subject === 'english'
         ? ['english-reading-choice', 'english-reading-match', 'english-cloze', 'english-short-answer']
-        : ['math-choice', 'math-fill', 'math-calculation'])
-      setSelectedSources(subject === 'math' ? ['historical', 'simulation', 'third-party'] : ['historical', 'simulation'])
+        : subject === 'chinese' ? ['chinese-choice', 'chinese-fill', 'chinese-reading'] : ['math-choice', 'math-fill', 'math-calculation'])
+      setSelectedSources(defaultSourcesFor(subject))
       setCount(15)
     }
   }
@@ -171,6 +193,7 @@ export default function Practice() {
     setCurrent(0)
     setXpGained(0)
     setAddedSet(new Set())
+    setReviewSaving(null)
     recordedMistakes.current = new Set()
     setPhase('doing')
   }
@@ -181,7 +204,7 @@ export default function Practice() {
 
   const isAttempted = (question: Question) => answers[question.id] !== undefined
 
-  // 答错即刻写入错题本，不等整组结算；已记录过的题不会重复累加。
+  // 答错即刻写入错题本，不等整组结算；已记录过的题不会重复累加（数英练习沿用）。
   const recordMistake = async (question: Question, answer?: string) => {
     if (recordedMistakes.current.has(question.id)) return
     recordedMistakes.current.add(question.id)
@@ -197,10 +220,25 @@ export default function Practice() {
     }
   }
 
+  const nextUnansweredIndex = (answerMap: Record<string, string>, from: number) => {
+    for (let offset = 1; offset < questions.length; offset++) {
+      const candidate = (from + offset) % questions.length
+      if (answerMap[questions[candidate].id] === undefined) return candidate
+    }
+    return -1
+  }
+
   const choose = (question: Question, answer: string) => {
-    if (answers[question.id] !== undefined) return
-    setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: answer }))
-    if (question.type === 'single' && answer !== question.answer) void recordMistake(question, answer)
+    if (answers[question.id] !== undefined && subject !== 'chinese') return
+    const nextAnswers = { ...answers, [question.id]: answer }
+    setAnswers(nextAnswers)
+    if (subject === 'chinese') {
+      const next = nextUnansweredIndex(nextAnswers, current)
+      if (next >= 0) setCurrent(next)
+      else void finish(nextAnswers)
+    } else if (question.type === 'single' && answer !== question.answer) {
+      void recordMistake(question, answer)
+    }
   }
 
   const revealReference = (question: Question) => {
@@ -208,8 +246,24 @@ export default function Practice() {
   }
 
   const selfRate = (question: Question, correct: boolean) => {
-    setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: correct ? '__self_correct__' : '__self_wrong__' }))
-    if (!correct) void recordMistake(question, drafts[question.id] || '')
+    const nextAnswers = { ...answers, [question.id]: correct ? '__self_correct__' : '__self_wrong__' }
+    setAnswers(nextAnswers)
+    if (subject === 'chinese') {
+      const next = nextUnansweredIndex(nextAnswers, current)
+      if (next >= 0) setCurrent(next)
+      else void finish(nextAnswers)
+    } else if (!correct) {
+      void recordMistake(question, drafts[question.id] || '')
+    }
+  }
+
+  const submitDraft = (question: Question) => {
+    if (subject !== 'chinese' || question.type === 'single' || !drafts[question.id]?.trim()) return
+    const nextAnswers = { ...answers, [question.id]: SUBMITTED_ANSWER }
+    setAnswers(nextAnswers)
+    const next = nextUnansweredIndex(nextAnswers, current)
+    if (next >= 0) setCurrent(next)
+    else void finish(nextAnswers)
   }
 
   const addWrong = async (question: Question) => {
@@ -219,24 +273,28 @@ export default function Practice() {
     pushToast({ icon: '📕', title: added ? '已加入错题本' : '这道题已在错题本中', desc: question.question.slice(0, 42) })
   }
 
-  const finish = async () => {
+  const finish = async (finalAnswers: Record<string, string> = answers) => {
     if (finishing) return
-    const attempted = questions.filter(isAttempted)
+    const attempted = questions.filter((question) => finalAnswers[question.id] !== undefined)
     if (!attempted.length) { setPhase('setup'); return }
     setFinishing(true)
     try {
-      const mistakes = attempted.filter(question => !isCorrect(question))
+      const graded = attempted.filter((question) => isGradedPracticeAnswer(question, finalAnswers[question.id]))
+      const answerIsCorrect = (question: Question) => question.type === 'single'
+        ? finalAnswers[question.id] === question.answer
+        : finalAnswers[question.id] === '__self_correct__'
+      const mistakes = graded.filter((question) => !answerIsCorrect(question))
       const pendingMistakes = mistakes.filter(question => !recordedMistakes.current.has(question.id))
-      const correct = attempted.length - mistakes.length
+      const correct = graded.length - mistakes.length
       const xp = correct * XP.practiceQuestion + (correct === questions.length ? XP.practicePerfect : 0)
       await db.transaction('rw', db.wrongQuestions, db.sessions, db.settings, async () => {
-        for (const question of pendingMistakes) await recordWrongAnswer(question, drafts[question.id] || answers[question.id])
+        for (const question of pendingMistakes) await recordWrongAnswer(question, drafts[question.id] || finalAnswers[question.id])
         const increment = async (key: string, value: number) => {
           const before = Number((await db.settings.get(key))?.value) || 0
           await db.settings.put({ key, value: String(before + value) })
         }
         await increment('xp', xp)
-        await increment(subject === 'english' ? 'vocabDone' : 'mathDone', attempted.length)
+        await increment(subject === 'english' ? 'vocabDone' : subject === 'chinese' ? 'chineseDone' : 'mathDone', attempted.length)
         await increment('wrongTotal', pendingMistakes.length)
         await db.sessions.add({ date: todayStr(), subject, minutes: estimateMinutes(attempted), category: 'practice', createdAt: Date.now() })
       })
@@ -250,6 +308,33 @@ export default function Practice() {
     } finally { setFinishing(false) }
   }
 
+  const rateReviewQuestion = async (question: Question, correct: boolean) => {
+    if (subject !== 'chinese' || question.type === 'single' || answers[question.id] !== SUBMITTED_ANSWER || reviewSaving) return
+    setReviewSaving(question.id)
+    try {
+      if (correct) {
+        await db.transaction('rw', db.settings, async () => {
+          const before = Number((await db.settings.get('xp'))?.value) || 0
+          await db.settings.put({ key: 'xp', value: String(before + XP.practiceQuestion) })
+        })
+        setXpGained((value) => value + XP.practiceQuestion)
+        await initXp()
+      } else {
+        await db.transaction('rw', db.wrongQuestions, db.settings, async () => {
+          await recordWrongAnswer(question, drafts[question.id] || '')
+          const before = Number((await db.settings.get('wrongTotal'))?.value) || 0
+          await db.settings.put({ key: 'wrongTotal', value: String(before + 1) })
+        })
+      }
+      setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: correct ? '__self_correct__' : '__self_wrong__' }))
+      syncQuiet()
+    } catch {
+      pushToast({ icon: '!', title: '自评结果保存失败，请重试', desc: '请检查本机存储空间。' })
+    } finally {
+      setReviewSaving(null)
+    }
+  }
+
   if (phase === 'doing') {
     const question = questions[current]
     if (!question) return null
@@ -259,6 +344,7 @@ export default function Practice() {
     const hasRevealed = revealed.has(question.id)
     const attemptedCount = questions.filter(isAttempted).length
     const progress = ((current + 1) / questions.length) * 100
+    const chineseFlow = subject === 'chinese'
 
     return (
       <Page width="wide" className="space-y-5">
@@ -275,7 +361,9 @@ export default function Practice() {
                 <div className="mt-1 text-xs text-slate-400">第 {current + 1} / {questions.length} 题 · 已完成 {attemptedCount} 题</div>
               </div>
             </div>
-            <Button onClick={finish} disabled={finishing} variant="secondary" size="sm">{finishing ? '正在结算…' : '结束练习'}</Button>
+            {subject === 'chinese'
+              ? <span className="text-xs text-slate-400">全部作答后自动查看结果</span>
+              : <Button onClick={() => void finish()} disabled={finishing} variant="secondary" size="sm">{finishing ? '正在结算…' : '结束练习'}</Button>}
           </div>
           <div className="h-1 bg-white/10"><div className="h-full bg-blue-500 transition-colors" style={{ width: `${progress}%` }} /></div>
         </div>
@@ -324,12 +412,19 @@ export default function Practice() {
                     <button
                       type="button"
                       key={`${question.id}-${letter}`}
+                      data-option={letter}
                       onClick={() => choose(question, letter)}
                       className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left transition ${chosen
-                        ? correctOption ? 'border-emerald-400 bg-emerald-50' : selectedOption ? 'border-rose-400 bg-rose-50' : 'border-slate-200 bg-white opacity-55'
+                        ? chineseFlow
+                          ? selectedOption ? 'border-blue-400 bg-blue-50' : 'border-slate-200 bg-white opacity-70'
+                          : correctOption ? 'border-emerald-400 bg-emerald-50' : selectedOption ? 'border-rose-400 bg-rose-50' : 'border-slate-200 bg-white opacity-55'
                         : 'border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/50'}`}
                     >
-                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs font-bold ${chosen && correctOption ? 'bg-emerald-500 text-white' : chosen && selectedOption ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-600'}`}>{letter}</span>
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs font-bold ${chosen
+                        ? chineseFlow
+                          ? selectedOption ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'
+                          : correctOption ? 'bg-emerald-500 text-white' : selectedOption ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-600'
+                        : 'bg-slate-100 text-slate-600'}`}>{letter}</span>
                       <span className="pt-0.5 text-sm leading-6 text-slate-700">{question.questionImageUrl ? `选项 ${letter}` : option}</span>
                     </button>
                   )
@@ -339,9 +434,14 @@ export default function Practice() {
 
             {question.type !== 'single' && (
               <div className="mt-6 space-y-3">
-                <textarea value={drafts[question.id] || ''} onChange={(event) => setDrafts((currentDrafts) => ({ ...currentDrafts, [question.id]: event.target.value }))} rows={question.practiceType === 'english-writing' ? 9 : 5} placeholder="在这里写下答案或关键步骤。完成后再核对参考答案。" className={textareaClass} />
+                <textarea value={drafts[question.id] || ''} onChange={(event) => setDrafts((currentDrafts) => ({ ...currentDrafts, [question.id]: event.target.value }))} rows={question.practiceType === 'english-writing' || question.practiceType === 'chinese-writing' ? 9 : question.practiceType === 'chinese-reading' ? 7 : 5} placeholder={chineseFlow ? '在这里写下你的答案，填写后点击「提交本题」，全部完成后查看答案解析。' : '在这里写下答案或关键步骤。完成后再核对参考答案。'} className={textareaClass} />
                 {!hasRevealed ? (
-                  <Button onClick={() => revealReference(question)} variant="secondary">核对参考答案</Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {chineseFlow && (
+                      <Button onClick={() => submitDraft(question)} disabled={!drafts[question.id]?.trim()}>提交本题 →</Button>
+                    )}
+                    <Button onClick={() => revealReference(question)} variant="secondary">{chineseFlow ? '查看参考答案并自评' : '核对参考答案'}</Button>
+                  </div>
                 ) : (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                     <div className="text-xs font-semibold uppercase tracking-wide text-amber-700">参考答案 / 评分要点</div>
@@ -357,22 +457,24 @@ export default function Practice() {
               </div>
             )}
 
-            {chosen !== undefined && question.type === 'single' && (
+            {chosen !== undefined && question.type === 'single' && !chineseFlow && (
               <div className={`mt-5 rounded-xl border p-4 text-sm leading-6 ${isCorrect(question) ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
                 <div className="font-semibold">{isCorrect(question) ? '回答正确' : `正确答案：${question.answer}`}</div>
                 <div className="mt-1 whitespace-pre-line opacity-90">{question.analysis}</div>
                 {question.answerImageUrl && <img src={question.answerImageUrl} alt="原版参考答案与解析" className="mt-3 h-auto w-full rounded-lg border border-current/15 bg-white" loading="lazy" />}
               </div>
             )}
-            {question.type !== 'single' && hasRevealed && (
+            {question.type !== 'single' && hasRevealed && !chineseFlow && (
               <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-700"><span className="font-semibold">解析：</span>{question.analysis}</div>
             )}
 
             <div className="mt-7 flex items-center justify-between border-t border-slate-100 pt-5">
-              <Button onClick={() => setCurrent((index) => Math.max(0, index - 1))} disabled={current === 0} variant="secondary">上一题</Button>
-              {current === questions.length - 1
-                ? <Button onClick={finish} disabled={finishing}>完成并查看诊断</Button>
-                : <Button onClick={() => setCurrent((index) => Math.min(questions.length - 1, index + 1))}>下一题 →</Button>}
+              <Button onClick={() => setCurrent((index) => Math.max(0, index - 1))} disabled={current === 0} variant="secondary">{chineseFlow ? '← 返回上一题' : '上一题'}</Button>
+              {chineseFlow
+                ? <span className="max-w-[320px] text-right text-xs leading-5 text-slate-400">选择或点击「提交本题」后自动进入下一题，全部完成后统一查看答案与解析</span>
+                : current === questions.length - 1
+                  ? <Button onClick={() => void finish()} disabled={finishing}>完成并查看诊断</Button>
+                  : <Button onClick={() => setCurrent((index) => Math.min(questions.length - 1, index + 1))}>下一题 →</Button>}
             </div>
           </Card>
 
@@ -382,7 +484,7 @@ export default function Practice() {
                 {questions.map((item, index) => {
                   const active = index === current
                   const attempted = isAttempted(item)
-                  return <button type="button" key={item.id} onClick={() => setCurrent(index)} className={`h-10 rounded-lg border text-xs font-semibold transition ${active ? 'border-blue-600 bg-blue-600 text-white' : !attempted ? 'border-slate-200 bg-white text-slate-400 hover:border-blue-300' : isCorrect(item) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>{index + 1}</button>
+                  return <button type="button" key={item.id} onClick={() => setCurrent(index)} className={`h-10 rounded-lg border text-xs font-semibold transition ${active ? 'border-blue-600 bg-blue-600 text-white' : !attempted ? 'border-slate-200 bg-white text-slate-400 hover:border-blue-300' : chineseFlow ? 'border-slate-300 bg-slate-100 text-slate-600' : isCorrect(item) ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-rose-200 bg-rose-50 text-rose-700'}`}>{index + 1}</button>
                 })}
               </div>
               <div className="mt-4"><ProgressBar value={attemptedCount} max={questions.length} /></div>
@@ -402,15 +504,18 @@ export default function Practice() {
 
   if (phase === 'result') {
     const attempted = questions.filter(isAttempted)
-    const correct = attempted.filter(isCorrect).length
-    const accuracy = Math.round((correct / Math.max(1, attempted.length)) * 100)
+    const graded = attempted.filter((question) => isGradedPracticeAnswer(question, answers[question.id]))
+    const pendingCount = attempted.length - graded.length
+    const correct = graded.filter(isCorrect).length
+    const accuracy = graded.length ? Math.round((correct / graded.length) * 100) : 0
     const breakdown = [...new Set(questions.map((question) => question.practiceType))].map((type) => {
       const group = questions.filter((question) => question.practiceType === type)
       const groupAttempted = group.filter(isAttempted)
-      const groupCorrect = groupAttempted.filter(isCorrect).length
-      return { type, meta: PRACTICE_TYPES.find((item) => item.id === type), total: group.length, attempted: groupAttempted.length, correct: groupCorrect, accuracy: Math.round(groupCorrect / Math.max(1, groupAttempted.length) * 100) }
+      const groupGraded = groupAttempted.filter((question) => isGradedPracticeAnswer(question, answers[question.id]))
+      const groupCorrect = groupGraded.filter(isCorrect).length
+      return { type, meta: PRACTICE_TYPES.find((item) => item.id === type), total: group.length, attempted: groupAttempted.length, graded: groupGraded.length, pending: groupAttempted.length - groupGraded.length, correct: groupCorrect, accuracy: groupGraded.length ? Math.round(groupCorrect / groupGraded.length * 100) : 0 }
     })
-    const weakest = [...breakdown].filter((item) => item.attempted > 0).sort((a, b) => a.accuracy - b.accuracy)[0]
+    const weakest = [...breakdown].filter((item) => item.graded > 0).sort((a, b) => a.accuracy - b.accuracy)[0]
     return (
       <Page width="standard" className="space-y-5">
         <div className="overflow-hidden rounded-2xl bg-slate-950 px-7 py-7 text-white shadow-[0_18px_45px_rgb(15_23_42/0.18)]">
@@ -418,26 +523,63 @@ export default function Practice() {
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Practice diagnosis</div>
               <h1 className="mt-2 text-2xl font-bold">这组练习完成了</h1>
-              <p className="mt-2 text-sm text-slate-300">{attempted.length < questions.length ? `${questions.length - attempted.length} 题未作答，不计入正确率。` : weakest && weakest.accuracy < 80 ? `下一组优先练 ${weakest.meta?.label}，更容易补到真实缺口。` : '本组各题型表现稳定，可以提高题量或难度。'}</p>
+              <p className="mt-2 text-sm text-slate-300">{attempted.length < questions.length ? `${questions.length - attempted.length} 题未作答，不计入正确率。` : pendingCount > 0 ? `已提交的 ${pendingCount} 道自评题尚未计分，请在下方「答案与解析」中完成自评。` : weakest && weakest.accuracy < 80 ? `下一组优先练 ${weakest.meta?.label}，更容易补到真实缺口。` : '本组各题型表现稳定，可以提高题量或难度。'}</p>
             </div>
             <div className="flex items-end gap-6">
-              <div><div className="text-4xl font-bold">{accuracy}<span className="text-lg text-slate-400">%</span></div><div className="mt-1 text-xs text-slate-400">有效正确率</div></div>
+              <div><div className="text-4xl font-bold">{graded.length ? accuracy : '—'}{graded.length > 0 && <span className="text-lg text-slate-400">%</span>}</div><div className="mt-1 text-xs text-slate-400">有效正确率</div></div>
               <div><div className="text-xl font-bold text-amber-300">+{xpGained}</div><div className="mt-1 text-xs text-slate-400">XP</div></div>
             </div>
           </div>
         </div>
 
-        <Card title="按题型诊断" action={<span className="text-xs text-slate-400">答对 {correct} / 作答 {attempted.length}</span>}>
+        <Card title="按题型诊断" action={<span className="text-xs text-slate-400">答对 {correct} / 已评分 {graded.length} 题</span>}>
           <div className="divide-y divide-slate-100">
             {breakdown.map((item) => (
               <div key={item.type} className="grid grid-cols-[minmax(0,1fr)_90px_56px] items-center gap-4 py-4">
-                <div><div className="text-sm font-semibold text-slate-800">{item.meta?.label}</div><div className="mt-1 text-xs text-slate-400">本组 {item.total} 题 · 作答 {item.attempted} 题</div></div>
-                <ProgressBar value={item.correct} max={Math.max(1, item.attempted)} color={item.accuracy >= 80 ? 'bg-emerald-500' : item.accuracy >= 60 ? 'bg-amber-500' : 'bg-rose-500'} />
-                <div className={`text-right text-sm font-bold ${item.accuracy >= 80 ? 'text-emerald-600' : item.accuracy >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{item.attempted ? `${item.accuracy}%` : '未答'}</div>
+                <div><div className="text-sm font-semibold text-slate-800">{item.meta?.label}</div><div className="mt-1 text-xs text-slate-400">本组 {item.total} 题 · 作答 {item.attempted} 题{item.pending ? ` · 待自评 ${item.pending} 题` : ''}</div></div>
+                <ProgressBar value={item.correct} max={Math.max(1, item.graded)} color={item.accuracy >= 80 ? 'bg-emerald-500' : item.accuracy >= 60 ? 'bg-amber-500' : 'bg-rose-500'} />
+                <div className={`text-right text-sm font-bold ${!item.graded ? 'text-amber-600' : item.accuracy >= 80 ? 'text-emerald-600' : item.accuracy >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{item.graded ? `${item.accuracy}%` : item.pending ? '待自评' : '未答'}</div>
               </div>
             ))}
           </div>
         </Card>
+
+        {subject === 'chinese' && (
+          <Card title="答案与解析" action={<span className="text-xs text-slate-400">全部题目已完成 · 答错或待自评题目默认展开</span>}>
+            <div className="space-y-3">
+              {questions.map((item, index) => {
+                const single = item.type === 'single'
+                const correct = isCorrect(item)
+                const pending = !single && answers[item.id] === SUBMITTED_ANSWER
+                const userAnswer = single ? formatQuestionAnswer(item, answers[item.id]) : (drafts[item.id] || '未填写')
+                return (
+                  <details key={item.id} data-review-question={item.id} open={!correct || pending} className="rounded-xl border border-slate-200 bg-white">
+                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                      <span className="font-medium text-slate-800">第 {index + 1} 题 · {PRACTICE_TYPES.find((type) => type.id === item.practiceType)?.label || item.section}</span>
+                      <span className={pending ? 'rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700' : correct ? 'rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700' : 'rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700'}>{pending ? '待自评' : single ? (correct ? '答对' : '答错') : (correct ? '自评掌握' : '仍需复习')}</span>
+                    </summary>
+                    <div className="space-y-3 border-t border-slate-100 px-4 py-4 text-sm leading-6">
+                      {item.passage && <details className="rounded-lg bg-slate-50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-600">查看题目材料</summary><div className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{item.passage}</div></details>}
+                      <p className="whitespace-pre-line font-medium text-slate-900">{item.question}</p>
+                      <div className="grid gap-2 rounded-lg bg-slate-50 p-3">
+                        <p><span className="text-slate-400">{single ? '你的答案：' : '你的作答：'}</span><span className="whitespace-pre-line text-slate-700">{userAnswer}</span></p>
+                        <p><span className="text-slate-400">{single ? '正确答案：' : '参考答案：'}</span><span className="whitespace-pre-line font-medium text-emerald-700">{formatQuestionAnswer(item, item.answer)}</span></p>
+                      </div>
+                      {item.analysis && <p className="whitespace-pre-line rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-slate-700"><span className="font-semibold text-blue-700">解析：</span>{item.analysis}</p>}
+                      {pending && (
+                        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                          <span className="text-xs text-slate-500">对照参考答案后自评：</span>
+                          <Button onClick={() => void rateReviewQuestion(item, true)} disabled={Boolean(reviewSaving)} variant="success" size="sm">关键点答对</Button>
+                          <Button onClick={() => void rateReviewQuestion(item, false)} disabled={Boolean(reviewSaving)} variant="secondary" size="sm">仍有缺漏</Button>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                )
+              })}
+            </div>
+          </Card>
+        )}
 
         <div className="flex flex-wrap justify-center gap-3">
           <Button onClick={() => setPhase('setup')} size="lg">重新组合一组</Button>
@@ -458,7 +600,7 @@ export default function Practice() {
         <div className="space-y-6">
 
           <section>
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="mt-1 text-lg font-bold text-slate-900">选择要练的题型</h2><p className="mt-1 text-xs text-slate-500">已核验 {trueCount} 道原卷题</p></div><div className="flex gap-2 text-xs"><button type="button" onClick={() => applyPreset('warmup')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">5 题热身</button><button type="button" onClick={() => applyPreset('truth')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">真题随机</button><button type="button" onClick={() => applyPreset('mixed')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">混合小测</button></div></div>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="mt-1 text-lg font-bold text-slate-900">选择要练的题型</h2><p className="mt-1 text-xs text-slate-500">{subject === 'chinese' ? `共 ${subjectTotal} 道语文模拟题` : `已核验 ${trueCount} 道原卷题`}</p></div><div className="flex gap-2 text-xs"><button type="button" onClick={() => applyPreset('warmup')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">5 题热身</button><button type="button" onClick={() => applyPreset('truth')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">{subject === 'chinese' ? '全部题型随机' : '真题随机'}</button><button type="button" onClick={() => applyPreset('mixed')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">混合小测</button></div></div>
             <div className="grid gap-3 sm:grid-cols-2">
               {subjectTypes.map((type) => {
                 const selected = selectedTypes.includes(type.id)

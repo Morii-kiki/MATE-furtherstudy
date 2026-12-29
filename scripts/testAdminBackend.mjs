@@ -71,9 +71,9 @@ try {
 
   const overview = await request('/api/admin/overview')
   const initial = await request('/api/admin/questions?pageSize=5')
-  assert.equal(initial.stats.total, 191)
-  assert.equal(initial.stats.published, 191)
-  assert.equal(overview.questionBank.published, 191)
+  assert.equal(initial.stats.total, 245)
+  assert.equal(initial.stats.published, 245)
+  assert.equal(overview.questionBank.published, 245)
   assert.equal(overview.clientErrors.open, 0)
   assert.ok(initial.facets.practiceTypes.some((item) => item.value === 'english-reading-choice'))
 
@@ -97,7 +97,7 @@ try {
   const published = await request('/api/admin/releases', { method: 'POST', mutation: true, body: { label: 'isolated release', reason: '隔离环境发布流程验收' } })
   const publicBank = await request('/api/question-bank')
   assert.equal(published.release.sequence, 2)
-  assert.equal(publicBank.questions.length, 192)
+  assert.equal(publicBank.questions.length, 246)
   assert.ok(publicBank.questions.some((question) => question.id === newQuestion.id))
   const bankResponse = await fetch(`${origin}/api/question-bank`)
   const etag = bankResponse.headers.get('etag')
@@ -173,7 +173,7 @@ try {
   const restoredBank = await request('/api/question-bank')
   const restoredQuestion = await request('/api/admin/questions/test-en-001')
   assert.equal(rolledBack.release.sequence, 3)
-  assert.equal(restoredBank.questions.length, 191)
+  assert.equal(restoredBank.questions.length, 245)
   assert.equal(restoredBank.questions.some((question) => question.id === newQuestion.id), false)
   assert.equal(restoredQuestion.item.status, 'disabled')
 

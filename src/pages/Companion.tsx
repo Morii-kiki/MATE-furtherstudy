@@ -12,7 +12,6 @@ import { Button, Dialog } from '../components/ui'
 import QuestionMapEditor from '../components/exam/QuestionMapEditor'
 import { QUESTION_KIND_LABELS, type ExamQuestionKind, type ExamQuestionSpec, type ExamResponse } from '../data/examResponses'
 import './chineseExam.css'
-import './companion.css'
 import './examMapToggle.css'
 import {
   papers, paperOf, paperFullScore, objectiveMaxOf, paperQuestions, saveQuestionMap,
