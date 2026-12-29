@@ -549,7 +549,6 @@ export default function Exam() {
         <div className="text-3xl font-semibold">{paper.year}</div>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}>{badge.dot && <i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}{badge.label}</span>
       </div>
-      <div className="mt-2 text-xs text-slate-500">{paper.durationMinutes} 分钟 · {paper.totalScore} 分</div>
       {status.kind === 'doing' && <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs text-slate-500">
         <div>已答 {status.answered} / {status.total} 题 · 剩余 {formatTime(status.remaining)}</div>
         <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100"><span className="block h-full rounded-full bg-blue-500" style={{ width: `${status.total ? Math.round(status.answered / status.total * 100) : 0}%` }} /></div>
