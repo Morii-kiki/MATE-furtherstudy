@@ -87,6 +87,7 @@ export default function Practice() {
   const [xpGained, setXpGained] = useState(0)
   const [addedSet, setAddedSet] = useState<Set<string>>(new Set())
   const [finishing, setFinishing] = useState(false)
+  const [reviewSaving, setReviewSaving] = useState<string | null>(null)
 
   const topic = subject === 'math' ? LEARNING_PATH_NODES.math.find(node => node.id === searchParams.get('topic') && mathTopics[node.id]) : undefined
   const pool = useMemo(() => topic ? questionBank.questions.filter(q => mathTopics[topic.id].has(q.id)) : questionBank.questions, [questionBank.questions, topic])
@@ -190,6 +191,7 @@ export default function Practice() {
     setCurrent(0)
     setXpGained(0)
     setAddedSet(new Set())
+    setReviewSaving(null)
     setPhase('doing')
   }
 
@@ -280,6 +282,33 @@ export default function Practice() {
     } catch {
       pushToast({ icon: '!', title: '练习记录保存异常', desc: '请核对本组记录，检查本机可用空间。' })
     } finally { setFinishing(false) }
+  }
+
+  const rateReviewQuestion = async (question: Question, correct: boolean) => {
+    if (subject !== 'chinese' || question.type === 'single' || answers[question.id] !== SUBMITTED_ANSWER || reviewSaving) return
+    setReviewSaving(question.id)
+    try {
+      if (correct) {
+        await db.transaction('rw', db.settings, async () => {
+          const before = Number((await db.settings.get('xp'))?.value) || 0
+          await db.settings.put({ key: 'xp', value: String(before + XP.practiceQuestion) })
+        })
+        setXpGained((value) => value + XP.practiceQuestion)
+        await initXp()
+      } else {
+        await db.transaction('rw', db.wrongQuestions, db.settings, async () => {
+          await recordWrongAnswer(question, drafts[question.id] || '')
+          const before = Number((await db.settings.get('wrongTotal'))?.value) || 0
+          await db.settings.put({ key: 'wrongTotal', value: String(before + 1) })
+        })
+      }
+      setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: correct ? '__self_correct__' : '__self_wrong__' }))
+      syncQuiet()
+    } catch {
+      pushToast({ icon: '!', title: '自评结果保存失败，请重试', desc: '请检查本机存储空间。' })
+    } finally {
+      setReviewSaving(null)
+    }
   }
 
   if (phase === 'doing') {
@@ -470,7 +499,7 @@ export default function Practice() {
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Practice diagnosis</div>
               <h1 className="mt-2 text-2xl font-bold">这组练习完成了</h1>
-              <p className="mt-2 text-sm text-slate-300">{attempted.length < questions.length ? `${questions.length - attempted.length} 题未作答，不计入正确率。` : pendingCount > 0 ? `已提交的 ${pendingCount} 道自评题未计分，可在答案与解析中核对；如需计入正确率，可在练习中先自评。` : weakest && weakest.accuracy < 80 ? `下一组优先练 ${weakest.meta?.label}，更容易补到真实缺口。` : '本组各题型表现稳定，可以提高题量或难度。'}</p>
+              <p className="mt-2 text-sm text-slate-300">{attempted.length < questions.length ? `${questions.length - attempted.length} 题未作答，不计入正确率。` : pendingCount > 0 ? `已提交的 ${pendingCount} 道自评题尚未计分，请在下方「答案与解析」中完成自评。` : weakest && weakest.accuracy < 80 ? `下一组优先练 ${weakest.meta?.label}，更容易补到真实缺口。` : '本组各题型表现稳定，可以提高题量或难度。'}</p>
             </div>
             <div className="flex items-end gap-6">
               <div><div className="text-4xl font-bold">{graded.length ? accuracy : '—'}{graded.length > 0 && <span className="text-lg text-slate-400">%</span>}</div><div className="mt-1 text-xs text-slate-400">有效正确率</div></div>
@@ -513,6 +542,13 @@ export default function Practice() {
                         <p><span className="text-slate-400">{single ? '正确答案：' : '参考答案：'}</span><span className="whitespace-pre-line font-medium text-emerald-700">{formatQuestionAnswer(item, item.answer)}</span></p>
                       </div>
                       {item.analysis && <p className="whitespace-pre-line rounded-lg border border-blue-100 bg-blue-50/60 p-3 text-slate-700"><span className="font-semibold text-blue-700">解析：</span>{item.analysis}</p>}
+                      {pending && (
+                        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                          <span className="text-xs text-slate-500">对照参考答案后自评：</span>
+                          <Button onClick={() => void rateReviewQuestion(item, true)} disabled={Boolean(reviewSaving)} variant="success" size="sm">关键点答对</Button>
+                          <Button onClick={() => void rateReviewQuestion(item, false)} disabled={Boolean(reviewSaving)} variant="secondary" size="sm">仍有缺漏</Button>
+                        </div>
+                      )}
                     </div>
                   </details>
                 )
