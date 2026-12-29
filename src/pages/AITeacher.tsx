@@ -197,11 +197,18 @@ export default function AITeacher() {
   const [viewMessageId, setViewMessageId] = useState<string | null>(null);
   const migratedTreeRef = useRef<Set<string>>(new Set());
   const [zhSearch, setZhSearch] = useState("");
+  const [pendingDeleteId, setPendingDeleteId] = useState("");
   const shortViewport = useAdaptiveViewport().height < 500;
   const fileRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
   const pendingScrollRef = useRef<number | null>(isChineseScope ? (initialZhMemoryRef.current?.scrollTop ?? null) : null);
+  useEffect(() => {
+    if (!pendingDeleteId) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setPendingDeleteId("") };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [pendingDeleteId]);
 
   const refreshServiceStatus = async () => {
     setServiceError("");
@@ -439,7 +446,8 @@ export default function AITeacher() {
     if (isChineseScope) saveZhAiMemory({ dialogType: value });
   };
   const remove = async (id: string) => {
-    if (sending || !confirm("确认删除这段对话及图片？")) return;
+    if (sending) return;
+    setPendingDeleteId("");
     await db.transaction("rw", db.aiConversations, db.aiMessages, async () => {
       await db.aiMessages.where("conversationId").equals(id).delete();
       await db.aiConversations.delete(id);
@@ -752,6 +760,14 @@ export default function AITeacher() {
   const matchesZh = (conversation: AiConversation) => !zhQueryLower
     || `${conversation.title} ${conversation.topicSummary || ''} ${conversation.kind === 'topic' ? '专题对话 专题' : '自由对话 自由'}`.toLowerCase().includes(zhQueryLower);
   const zhHistory = conversations.filter((item) => item.id !== active?.id && matchesZh(item));
+  const renderDeleteControl = (id: string) => pendingDeleteId === id ? (
+    <span role="group" aria-label="删除确认" className="mr-2 flex shrink-0 items-center gap-1">
+      <button type="button" disabled={sending} aria-label="确认删除对话" onClick={() => void remove(id)} className="rounded bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-rose-700 disabled:opacity-40">确认删除</button>
+      <button type="button" aria-label="取消删除对话" onClick={() => setPendingDeleteId("")} className="rounded px-1.5 py-1 text-[11px] text-slate-500 hover:bg-slate-100">取消</button>
+    </span>
+  ) : (
+    <button type="button" disabled={sending} aria-label="删除对话" title="删除对话" onClick={() => setPendingDeleteId(id)} className="mr-2 rounded px-2 py-1 text-xs text-slate-300 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100 disabled:opacity-40">删除</button>
+  );
   const renderZhItem = (conversation: AiConversation, isCurrent: boolean) => (
     <div key={conversation.id} className={`group mb-1 flex items-center rounded-lg ${isCurrent ? 'bg-white shadow-sm ring-1 ring-blue-200' : 'hover:bg-white/70'}`}>
       <button onClick={() => setActiveId(conversation.id)} className="min-w-0 flex-1 px-3 py-3 text-left">
@@ -762,7 +778,7 @@ export default function AITeacher() {
           <span>{conversation.channel === "official" ? "官方" : "个人 API"}</span>
         </span>
       </button>
-      <button aria-label="删除对话" onClick={() => remove(conversation.id)} className="mr-2 rounded px-2 py-1 text-xs text-slate-300 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100">删除</button>
+      {renderDeleteControl(conversation.id)}
     </div>
   );
   return (
@@ -857,13 +873,7 @@ export default function AITeacher() {
                   · {conversation.channel === "official" ? "官方" : "个人 API"}
                 </span>
               </button>
-              <button
-                aria-label="删除对话"
-                onClick={() => remove(conversation.id)}
-                className="mr-2 rounded px-2 py-1 text-xs text-slate-300 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
-              >
-                删除
-              </button>
+              {renderDeleteControl(conversation.id)}
             </div>
           ))}
         </div>
