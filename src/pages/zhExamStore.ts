@@ -14,6 +14,8 @@ export type ExamQuestion = {
   type: 'single' | 'blank' | 'subjective'
   subType?: 'reading' | 'practical' | 'essay'
   number: number
+  /** 无原卷数字题号时的展示标识（如「作文」），默认按 number 显示 */
+  label?: string
   section: string
   question: string
   material?: string

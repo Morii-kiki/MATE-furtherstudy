@@ -1,4 +1,4 @@
-import type { Subject } from '../db/types'
+import type { Course } from '../db/types'
 import { mathQuestionKind, mathQuestionLabel, type HistoricalPaper } from '../data/papers.ts'
 import { examResponse, responseAnswered, type ExamQuestionSpec, type ExamResponse } from '../data/examResponses.ts'
 import { englishPaperQuestionMap } from '../data/englishPaperStructure.ts'
@@ -88,9 +88,11 @@ export const attemptQuestionMap = (paper: HistoricalPaper, attempt?: RestorableA
   }
   return map.sort((a, b) => a.number - b.number)
 }
-export const questionKindsForSubject = (subject: Subject) => subject === 'english'
+export const questionKindsForSubject = (subject: Course) => subject === 'english'
   ? ['unverified', 'choice', 'seven', 'word-bank', 'cloze', 'translation', 'writing', 'short'] as const
-  : ['unverified', 'choice', 'fill', 'calculation', 'comprehensive'] as const
+  : subject === 'chinese'
+    ? ['choice', 'fill', 'reading', 'practical', 'essay'] as const
+    : ['unverified', 'choice', 'fill', 'calculation', 'comprehensive'] as const
 export const optionsForKind = (kind: ExamQuestionSpec['kind']) => {
   if (kind === 'seven') return Array.from({ length: 7 }, (_, i) => String.fromCharCode(65 + i))
   if (kind === 'word-bank') return Array.from({ length: 15 }, (_, i) => String.fromCharCode(65 + i))
@@ -148,6 +150,6 @@ export const configureQuestionRange = (map: ExamQuestionSpec[], from: number, to
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > 200 || !map.some(question => question.number >= from && question.number <= to)) throw new Error('请选择现有记录内有效的起止范围')
   return map.map(question => question.number >= from && question.number <= to ? {
     ...question, kind, section: section.trim() || '自定义题型', options: optionsForKind(kind), verified: false, maxWords: undefined, suggestedWords: undefined, note: undefined,
-    label: kind === 'writing' ? from === to ? '作文' : `作文 ${question.number - from + 1}` : question.label,
+    label: kind === 'writing' || kind === 'essay' ? from === to ? '作文' : `作文 ${question.number - from + 1}` : question.label,
   } : question)
 }

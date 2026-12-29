@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import type { Subject } from '../../db/types'
+import type { Course } from '../../db/types'
 import { QUESTION_KIND_LABELS, type ExamQuestionKind, type ExamQuestionSpec, type ExamResponse } from '../../data/examResponses'
 import { configureQuestionRange, questionKindsForSubject, resizeQuestionMap } from '../../utils/examAttempt'
 
 const field = 'mt-1 w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400'
 export default function QuestionMapEditor({ subject, map, onChange, answers = {}, marks = [], protectedNumbers = [] }: {
-  subject: Subject; map: ExamQuestionSpec[]; onChange: (map: ExamQuestionSpec[]) => void; answers?: Record<string, ExamResponse>; marks?: string[]; protectedNumbers?: number[];
+  subject: Course; map: ExamQuestionSpec[]; onChange: (map: ExamQuestionSpec[]) => void; answers?: Record<string, ExamResponse>; marks?: string[]; protectedNumbers?: number[];
 }) {
   const [count, setCount] = useState(String(Math.max(...map.map(question => question.number))))
   const [from, setFrom] = useState('1')
@@ -22,7 +22,7 @@ export default function QuestionMapEditor({ subject, map, onChange, answers = {}
     } catch (error) { setMessage((error as Error).message) }
   }
   const applyRange = () => {
-    try { onChange(configureQuestionRange(map, Number(from), Number(to), kind, section || QUESTION_KIND_LABELS[kind])); setMessage(`已设置记录 ${from}—${to}；已有答案保留。${kind === 'writing' ? '写作记录已标为“作文”。' : ''}`) }
+    try { onChange(configureQuestionRange(map, Number(from), Number(to), kind, section || QUESTION_KIND_LABELS[kind])); setMessage(`已设置记录 ${from}—${to}；已有答案保留。${kind === 'writing' || kind === 'essay' ? '作文记录已标为“作文”。' : ''}`) }
     catch (error) { setMessage((error as Error).message) }
   }
   return <section data-testid="exam-question-map-editor" className="rounded-2xl border border-amber-200 bg-amber-50 p-4">

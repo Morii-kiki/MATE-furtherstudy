@@ -19,7 +19,7 @@ export const mathResponseAnswered = (number: number, response?: MathResponse) =>
   return Boolean(response?.text?.trim() || response?.steps?.some(step => step.trim()) || response?.hasPhoto || response?.hasDrawing)
 }
 
-export type ExamQuestionKind = 'unverified' | 'choice' | 'seven' | 'word-bank' | 'cloze' | 'translation' | 'writing' | 'short' | 'fill' | 'calculation' | 'comprehensive'
+export type ExamQuestionKind = 'unverified' | 'choice' | 'seven' | 'word-bank' | 'cloze' | 'translation' | 'writing' | 'short' | 'fill' | 'calculation' | 'comprehensive' | 'reading' | 'practical' | 'essay'
 export interface ExamQuestionSpec {
   number: number
   label: string
@@ -35,6 +35,7 @@ export type ExamResponse = string | MathResponse
 export const QUESTION_KIND_LABELS: Record<ExamQuestionKind, string> = {
   unverified: '待确认题型', choice: '选择题', seven: '七选五', 'word-bank': '选词填空', cloze: '完形填空',
   translation: '翻译', writing: '写作', short: '简答 / 文本', fill: '填空题', calculation: '计算题', comprehensive: '综合题',
+  reading: '阅读分析题', practical: '应用文写作', essay: '作文',
 }
 export const examResponse = (value?: ExamResponse, kind?: ExamQuestionKind): MathResponse => {
   if (typeof value !== 'string') return value || {}

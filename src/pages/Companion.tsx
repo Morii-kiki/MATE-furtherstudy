@@ -9,11 +9,13 @@ import { todayStr } from '../utils/date'
 import { pushToast } from '../store/toastStore'
 import clsx from 'clsx'
 import { Button, Dialog } from '../components/ui'
+import QuestionMapEditor from '../components/exam/QuestionMapEditor'
+import { QUESTION_KIND_LABELS, type ExamQuestionKind, type ExamQuestionSpec, type ExamResponse } from '../data/examResponses'
 import './chineseExam.css'
 import './companion.css'
 import './examMapToggle.css'
 import {
-  papers, paperOf, paperFullScore, objectiveMaxOf, paperQuestions, loadQuestionMap, saveQuestionMap,
+  papers, paperOf, paperFullScore, objectiveMaxOf, paperQuestions, saveQuestionMap,
   questionPoints, isMissingStem, isEssay, hasVerifiedAnswer, hasOptions, answerOrPending, EXAM_DURATION_MINUTES,
   loadNavMemory, saveNavMemory, loadDraft, saveDraft, clearDraft, emptyDraft,
   loadRecords, addRecord, loadUnfinishedDrafts, visibleQuestions,
@@ -442,66 +444,42 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
   </div>
 }
 
-/** 高级「调整答题卡」：借鉴数学真题页，按当前题逐条覆盖原卷题号 / 题型 / 分值，仅存本机，不改题库源文件。 */
-const zhKindOf = (q: ExamQuestion) => q.subType === 'essay' ? 'essay' : q.subType === 'practical' ? 'practical' : q.subType === 'reading' ? 'reading' : q.type
+/** 语文答题卡与数英共用 QuestionMapEditor：仅做题型 / 导航字段映射，不改写题面与分值。 */
+const zhQuestionKind = (q: ExamQuestion): ExamQuestionKind =>
+  q.type === 'single' ? 'choice' : q.type === 'blank' ? 'fill'
+    : q.subType === 'practical' ? 'practical'
+      : q.subType === 'essay' ? 'essay'
+        : 'reading'
 
-function ZhQuestionMapEditor({ year }: { year: number }) {
-  const [items, setItems] = useState<ExamQuestion[]>(() => loadQuestionMap(year) || paperQuestions(year))
-  const [activeIndex, setActiveIndex] = useState(0)
-  const [msg, setMsg] = useState('')
-  const active = items[Math.min(activeIndex, Math.max(0, items.length - 1))]
-  const patch = (patch: Partial<ExamQuestion>) => {
-    if (!active) return
-    setItems(prev => prev.map(q => q.number === active.number ? { ...q, ...patch } : q))
+const zhToSpec = (q: ExamQuestion): ExamQuestionSpec => ({
+  number: q.number,
+  label: q.label || String(q.number),
+  section: q.section || QUESTION_KIND_LABELS[zhQuestionKind(q)],
+  kind: zhQuestionKind(q),
+  options: q.options?.length ? q.options : undefined,
+  verified: false,
+})
+
+const zhFromSpec = (spec: ExamQuestionSpec, base: ExamQuestion | undefined, year: number): ExamQuestion => {
+  const kind = spec.kind === 'unverified' ? (base ? zhQuestionKind(base) : 'reading') : spec.kind
+  const type = kind === 'choice' ? 'single' : kind === 'fill' ? 'blank' : 'subjective'
+  const subType = kind === 'reading' ? 'reading' : kind === 'practical' ? 'practical' : kind === 'essay' ? 'essay' : undefined
+  const fallback: ExamQuestion = base || {
+    id: `${year}-custom-${spec.number}`, type, number: spec.number, section: QUESTION_KIND_LABELS[kind],
+    question: '（按原卷补充的答题记录）', answer: '', analysis: '', sourceYear: year, sourceQuestionNo: String(spec.number),
   }
-  const add = () => {
-    const nextNo = Math.max(0, ...items.map(q => q.number)) + 1
-    setItems(prev => [...prev, { id: `${year}-custom-${nextNo}`, type: 'subjective', subType: 'reading', number: nextNo, section: '阅读分析题', question: '（按原卷补充的答题记录）', answer: '', analysis: '', points: 1, sourceYear: year, sourceQuestionNo: String(nextNo) }])
-    setActiveIndex(items.length)
-    setMsg(`已添加第 ${nextNo} 条答题记录，请点「保存答题卡」生效。`)
+  return {
+    ...fallback,
+    number: spec.number,
+    type,
+    subType,
+    section: spec.section && spec.section !== '待按原卷确认' ? spec.section : base?.section || QUESTION_KIND_LABELS[kind],
+    label: spec.label && spec.label !== String(spec.number) ? spec.label : undefined,
+    options: kind === 'choice' ? (spec.options?.length ? spec.options : base?.options) : undefined,
   }
-  const removeLast = () => {
-    if (items.length <= 1) return
-    setItems(prev => prev.slice(0, -1))
-    setActiveIndex(prev => Math.max(0, Math.min(prev, items.length - 2)))
-    setMsg('已移除末条记录，已有答案不会被清除。')
-  }
-  const save = () => { saveQuestionMap(year, [...items].sort((a, b) => a.number - b.number)); setMsg('已保存到本机，进入作答后按新答题卡生效。') }
-  const reset = () => { saveQuestionMap(year, null); setItems(paperQuestions(year)); setActiveIndex(0); setMsg('已恢复原卷默认答题卡。') }
-  return <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-    <p className="text-xs font-semibold text-amber-900">按原卷调整答题卡，不改写原题</p>
-    <p className="mt-1 text-[11px] leading-5 text-amber-800">更改题型、题号或分值不会清除已写答案；当前共 {items.length} 条答题记录。选好记录后逐条修改，最后点「保存答题卡」。</p>
-    <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1fr]">
-      <label className="text-xs text-amber-900">选择答题记录
-        <select aria-label="选择答题记录" value={active?.number ?? ''} onChange={e => setActiveIndex(items.findIndex(q => q.number === Number(e.target.value)))} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2">
-          {items.map((q, index) => <option key={`${q.id}-${index}`} value={q.number}>第 {q.number} 条 · {q.section}</option>)}
-        </select>
-      </label>
-      <label className="text-xs text-amber-900">原卷题号
-        <input aria-label="原卷题号" type="number" min={1} max={200} value={active?.number ?? 1} onChange={e => patch({ number: Math.max(1, Number(e.target.value) || 1) })} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2" />
-      </label>
-      <label className="text-xs text-amber-900">题型
-        <select aria-label="当前题型" value={active ? zhKindOf(active) : 'single'} onChange={e => {
-          const v = e.target.value
-          if (v === 'single' || v === 'blank') patch({ type: v, subType: undefined, section: v === 'single' ? '选择题' : '填空题' })
-          else patch({ type: 'subjective', subType: v as 'reading' | 'practical' | 'essay', section: v === 'essay' ? '作文' : v === 'practical' ? '应用文写作' : '阅读分析题' })
-        }} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2">
-          <option value="single">选择题</option><option value="blank">填空题</option><option value="reading">阅读分析题</option><option value="practical">应用文写作</option><option value="essay">作文</option>
-        </select>
-      </label>
-      <label className="text-xs text-amber-900">分值
-        <input aria-label="本题分值" type="number" min={0} max={100} value={active ? questionPoints(active) : 0} onChange={e => patch({ points: Math.max(0, Number(e.target.value) || 0) })} className="mt-1 w-full rounded-lg border border-amber-200 bg-white p-2" />
-      </label>
-    </div>
-    <div className="mt-3 flex flex-wrap gap-2">
-      <button type="button" onClick={add} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-blue-700">＋ 添加一个答题记录（保留已有答案）</button>
-      <button type="button" onClick={removeLast} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-blue-700">− 移除末条</button>
-      <button type="button" onClick={save} className="min-h-9 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white">保存答题卡</button>
-      <button type="button" onClick={reset} className="min-h-9 rounded-lg bg-white px-3 text-xs font-medium text-slate-600">恢复原卷默认</button>
-    </div>
-    {msg && <p role="status" className="mt-2 text-[11px] leading-5 text-amber-800">{msg}</p>}
-  </div>
 }
+
+const zhQuestionTitle = (q: ExamQuestion) => q.label || `第 ${q.number} 题`
 
 function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onResume, onReview }: {
   year: number
@@ -520,6 +498,19 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
   const objMax = objectiveMaxOf(year)
   const subPending = fullScore - objMax
   const bestScore = records.length ? Math.max(...records.map(item => item.score)) : null
+  const [questionMap, setQuestionMap] = useState<ExamQuestion[]>(() => paperQuestions(year))
+  const assets = useLiveQuery(() => db.examAssets.where('attemptId').equals(assetAttemptId(year)).toArray(), [year]) ?? EMPTY_ASSETS
+  const answersForMap: Record<string, ExamResponse> = Object.fromEntries(
+    Object.entries(draft?.answers || {}).filter(([, value]) => value?.trim()),
+  )
+  const marksForMap = (draft?.marks || []).map(String)
+  const protectedNumbers = assets.map(asset => asset.questionNo)
+  const applyQuestionMap = (next: ExamQuestionSpec[]) => {
+    const byNumber = new Map(questionMap.map(q => [q.number, q]))
+    const mapped = next.map(spec => zhFromSpec(spec, byNumber.get(spec.number), year))
+    saveQuestionMap(year, mapped)
+    setQuestionMap(mapped)
+  }
   const [pdfState, setPdfState] = useState<PdfState>('checking')
   const [pdfNonce, setPdfNonce] = useState(0)
   useEffect(() => {
@@ -597,7 +588,7 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
           <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 {objMax} 分自动判分，主观题 {subPending} 分（阅读分析、应用文、作文）待 AI 老师判定，本页不计入自动得分，也不把 150 分当作已完成总分。{year === 2014 ? '2014 年阅读 12 题分值已按整数分配，写作结构为应用文 40 分 + 作文 30 分，具体分值以原卷为准。' : ''}</div>
           <details className="exam-map-toggle mt-4">
             <summary>调整答题卡（高级）</summary>
-            <div className="mt-3"><ZhQuestionMapEditor year={year} /></div>
+            <div className="mt-3"><QuestionMapEditor subject="chinese" map={questionMap.map(zhToSpec)} onChange={applyQuestionMap} answers={answersForMap} marks={marksForMap} protectedNumbers={protectedNumbers} /></div>
           </details>
         </section>
         <aside className="rounded-2xl bg-slate-50 p-5">
@@ -930,7 +921,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               return <button type="button" key={q.id} aria-label={`第 ${q.number} 题${right ? '，答对' : wrong ? '，答错' : '，未评'}`}
                 aria-pressed={focusedQuestion === q.number}
                 onClick={() => setFocusedQuestion(prev => prev === q.number ? null : q.number)}
-                className={`min-h-9 rounded-lg border text-xs font-semibold ${focusedQuestion === q.number ? 'ring-2 ring-blue-500 ring-offset-1' : ''} ${right ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : wrong ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-200 bg-white text-slate-500'}`}>{q.number}</button>
+                className={`min-h-9 rounded-lg border text-xs font-semibold ${focusedQuestion === q.number ? 'ring-2 ring-blue-500 ring-offset-1' : ''} ${right ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : wrong ? 'border-red-200 bg-red-50 text-red-700' : 'border-slate-200 bg-white text-slate-500'}`}>{q.label || q.number}</button>
             })}
           </div>
           {focusedQuestion !== null && (() => {
@@ -942,7 +933,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             const right = resultCorrect(q), wrong = resultWrong(q)
             return <div className={`mt-4 rounded-2xl border p-4 ${right ? 'border-emerald-200 bg-emerald-50/40' : wrong ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-slate-50/60'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold leading-7"><span className="mr-2 text-blue-600">第 {q.number} 题 · {q.section}</span><span className={right ? 'text-emerald-700' : wrong ? 'text-red-700' : q.type === 'subjective' ? 'text-amber-700' : 'text-slate-500'}>{right ? '答对' : wrong ? '答错' : q.type === 'subjective' ? '待 AI 判分' : !hasVerifiedAnswer(q) && rating === undefined ? '待核对' : '待自评 / 未答'}</span></h4>
+                <h4 className="text-sm font-semibold leading-7"><span className="mr-2 text-blue-600">{zhQuestionTitle(q)} · {q.section}</span><span className={right ? 'text-emerald-700' : wrong ? 'text-red-700' : q.type === 'subjective' ? 'text-amber-700' : 'text-slate-500'}>{right ? '答对' : wrong ? '答错' : q.type === 'subjective' ? '待 AI 判分' : !hasVerifiedAnswer(q) && rating === undefined ? '待核对' : '待自评 / 未答'}</span></h4>
                 <button type="button" onClick={() => setFocusedQuestion(null)} className="text-xs text-slate-500">收起</button>
               </div>
               <p className="mt-2 text-sm leading-7 text-slate-800">{q.question}</p>
@@ -1018,7 +1009,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               aria-label={`第 ${q.number} 题${missing ? '，题干缺失' : right ? '，答对' : wrong ? '，答错' : answered ? '，已作答' : '，未作答'}${marked ? '，已标记' : ''}`}
               onClick={() => jumpTo(q.number)}
               className={`relative min-h-9 rounded-lg border px-1 text-[11px] ${tone} ${missing ? 'opacity-70' : ''}`}>
-              {q.number}{marked && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />}
+              {q.label || q.number}{marked && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400 ring-2 ring-white" />}
             </button>
           })}
         </div>
@@ -1094,7 +1085,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-[11px] text-slate-400">{current.section}</div>
-                <h2 className="mt-1 text-xl font-semibold">第 {current.number} 题</h2>
+                <h2 className="mt-1 text-xl font-semibold">{zhQuestionTitle(current)}</h2>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {draft.mode === 'practice' && <div className="flex gap-1" role="group" aria-label="练习模式对答案方式">
