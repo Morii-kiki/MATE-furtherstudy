@@ -1,5 +1,5 @@
 import type { Subject } from '../db/types'
-import type { HistoricalPaper } from '../data/papers'
+import { mathQuestionKind, mathQuestionLabel, type HistoricalPaper } from '../data/papers.ts'
 import { examResponse, responseAnswered, type ExamQuestionSpec, type ExamResponse } from '../data/examResponses.ts'
 import { englishPaperQuestionMap } from '../data/englishPaperStructure.ts'
 
@@ -26,6 +26,9 @@ export interface ExamAttempt {
   confirmedToken?: string
   paperStructureVersion?: string
   legacyChoiceNumbers?: number[]
+  // 练习模式：逐题即时核分，不计时、不交卷；核分结果只存本机答卷记录。
+  practiceMode?: boolean
+  practiceChecks?: Record<string, 'correct' | 'wrong'>
 }
 
 export const pendingServerDraft = (a: ExamAttempt) => !a.submittedAt && (a.draftToken
@@ -43,13 +46,12 @@ export function draftReceipt(a: ExamAttempt | undefined, id: string, token: stri
 // never be promoted into a verified paper structure by inference.
 export const verifiedQuestionMap = (paper: HistoricalPaper): ExamQuestionSpec[] | undefined => {
   if (paper.subject === 'english') return englishPaperQuestionMap(paper.year)
-  if (paper.year !== 2025) return undefined
-  if (paper.subject === 'math') return Array.from({ length: 26 }, (_, index) => {
-    const number = index + 1, kind = number <= 5 ? 'choice' : number <= 15 ? 'fill' : number <= 23 ? 'calculation' : 'comprehensive'
-    return { number, label: String(number), section: number <= 5 ? '选择题' : number <= 15 ? '填空题' : number <= 23 ? '计算题' : '综合题', kind,
-      options: optionsForKind(kind), verified: true }
+  // 高数 2020–2025 均已按原卷核对结构：5 选择 + 10 填空 + 8 计算 + 3 综合，共 26 题。
+  if (paper.subject !== 'math' || paper.year < 2020 || paper.year > 2025) return undefined
+  return Array.from({ length: 26 }, (_, index) => {
+    const number = index + 1, kind = mathQuestionKind(number)
+    return { number, label: String(number), section: mathQuestionLabel(number), kind, options: optionsForKind(kind), verified: true }
   })
-  return undefined
 }
 export const defaultQuestionMap = (paper: HistoricalPaper): ExamQuestionSpec[] => verifiedQuestionMap(paper) || Array.from({ length: paper.answerSlots }, (_, index) => ({
   number: index + 1, label: String(index + 1), section: '待按原卷确认', kind: 'unverified', verified: false,

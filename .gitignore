@@ -78,3 +78,7 @@ lec-bridge/
 *.njsproj
 *.sln
 *.sw?
+
+# 本地界面验收截图与临时校对脚本，不随源码共享
+.screenshots/
+scripts/.tmp-*

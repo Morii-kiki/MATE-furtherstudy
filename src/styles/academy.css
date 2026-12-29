@@ -1,9 +1,3 @@
-/* MATE 2.0 · 远山书院. Only the four homepage glyphs use this face. */
-@font-face {
-  font-family: "MATE Title"; src: url('/brand/academy-title.ttf') format('truetype');
-  font-style: normal; font-weight: 400; font-display: swap;
-  unicode-range: U+5F00,U+59CB,U+5B66,U+4E60;
-}
 .academy {
   --ink: #182c45; --pine: #245476; --lake: #126b78; --quiet: #506078; --wash: #e3eef2;
   --canvas: #f6f9fa; --line: #d8e3e8; --gutter: clamp(24px,2.32vw,52px);
@@ -77,8 +71,8 @@ body:has(.academy) { background: #fff; }
 }
 .academy-scene { position:relative; min-height:0; background:#deedf5 url(/brand/academy.png) center/100% 100% no-repeat; border-radius:clamp(9px,.72vw,16px); overflow:hidden; }
 .academy-home .academy-scene h2 { position:absolute; left:6.6%; top:37.5%; transform:translateY(5%); margin:0; color:#193553;
-  font:400 clamp(42px,min(5.3vw,10vh),122px)/1 'MATE Title',STXingkai,KaiTi,serif; }
-.academy-seal {position:absolute; top:54%;left:7%; width:17%;height:1.5px; background:#7797a9}
+  font:400 clamp(42px,min(5.3vw,10vh),122px)/1.15 STXingkai,'华文行楷',STKaiti,KaiTi,'楷体',serif; }
+.academy-seal {position:absolute; top:calc(100% + 2px);left:1.5%; width:63%;height:1.5px; background:#7797a9}
 .academy-seal::after {content:""; position:absolute; right:-1.15vw; top:50%;transform:translateY(-50%);width:clamp(6px,.54vw,11px);aspect-ratio:1;border-radius:50%;background:#d65325}
 .academy-courses { display:flex; align-items:stretch; border:1px solid #cbdadf; border-radius:clamp(19px,1.75vw,38px); overflow:hidden; }
 .academy-course { display:flex; align-items:center; gap:7%; padding:0 2.33%; flex:1; min-width:0; position:relative; transition:background .23s }
@@ -207,7 +201,6 @@ body:has(.academy[data-reduced=false]) .ui-dialog-panel {animation:academy-enter
 @media(max-width:730px){
   .academy-form-page{grid-template-columns:1fr}
   .academy-form-page .academy-scene{min-height:150px}
-  .academy-seal {top:46%}
 }
 @media(prefers-reduced-motion:reduce) {
   .academy:not([data-reduced=false]) * { transition:none; animation:none }
