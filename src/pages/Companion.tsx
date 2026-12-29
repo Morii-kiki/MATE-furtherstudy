@@ -319,6 +319,15 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
   const answeredOf = answeredCountOf
   const selectedDraft = loadDraft(selectedYear)
   const selectedTaking = selectedDraft?.stage === 'taking' ? selectedDraft : null
+  const entryAction = (year: number, draft: ExamDraft | null | undefined, taking: ExamDraft | null, pdfState: PdfState | undefined) => {
+    if (taking) return { label: `继续${modeNoun(taking.mode)}`, disabled: false, onClick: () => onResume(taking) }
+    if (draft?.stage === 'result') return { label: '查看最近答卷', disabled: false, onClick: () => onReview(year) }
+    return {
+      label: pdfState === 'checking' ? '正在检测原卷…' : pdfState === 'missing' ? '原卷未就绪 · 暂时无法开始' : nav.mode === 'exam' ? '查看须知并进入考场' : '查看须知并开始练习',
+      disabled: !paperOf(year) || pdfState !== 'ready',
+      onClick: () => onStart(year),
+    }
+  }
 
   return <div className="zh-exam-list min-h-full bg-slate-50 p-4 md:p-6">
     <div className="mx-auto max-w-6xl">
@@ -399,27 +408,34 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
             const pdfState = pdfStates[paper.year]
             const totalQ = paper.questions.length
             const answeredN = taking ? answeredCountOf(taking) : 0
-            return <button type="button" key={paper.paperId} aria-pressed={selectedYear === paper.year}
-              onClick={() => setSelectedYear(paper.year)}
-              className={`rounded-2xl border bg-white p-4 text-left ${selectedYear === paper.year ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}>
-              <div className="flex items-start justify-between gap-2">
-                <div className="text-3xl font-semibold">{paper.year}</div>
-                <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{badge.label}</span>
+            const entry = entryAction(paper.year, draft, taking, pdfState)
+            return <div key={paper.paperId} className={`rounded-2xl border bg-white ${selectedYear === paper.year ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}>
+              <button type="button" aria-pressed={selectedYear === paper.year}
+                onClick={() => setSelectedYear(paper.year)}
+                className="block w-full p-4 text-left">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-3xl font-semibold">{paper.year}</div>
+                  <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{badge.label}</span>
+                </div>
+                <div className="mt-3 text-sm font-semibold">浙江专升本 · 大学语文</div>
+                <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 卷面 {paper.totalScore} 分（客观 {objectiveMaxOf(paper.year)} 分自动判分）</div>
+                <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs">
+                  {taking ? <div className="text-slate-500">
+                    <div>已答 {answeredN} / {totalQ} 题{taking.mode === 'exam' ? ` · 剩余 ${formatClock(remainOf(taking))}` : ' · 自由练习不限时'}</div>
+                    <ProgressBar value={answeredN} max={totalQ} />
+                  </div> : pdfState === 'missing' ? <div className="text-rose-600">原卷 PDF 未挂载，补齐后才能开始计时</div>
+                    : <div className="text-slate-500">{pdfState === 'ready' ? '原卷可打开' : '正在检测原卷…'}</div>}
+                </div>
+              </button>
+              <div className="zh-paper-card-actions border-t border-slate-100 p-3 lg:hidden">
+                <button type="button" disabled={entry.disabled} onClick={entry.onClick} className={`${primary} w-full`}>{entry.label}</button>
+                {pdfState === 'ready' && <a href={paper.paperUrl} target="_blank" rel="noreferrer" className="mt-2 block text-center text-xs text-slate-500 underline">仅预览原卷</a>}
               </div>
-              <div className="mt-3 text-sm font-semibold">浙江专升本 · 大学语文</div>
-              <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 卷面 {paper.totalScore} 分（客观 {objectiveMaxOf(paper.year)} 分自动判分）</div>
-              <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs">
-                {taking ? <div className="text-slate-500">
-                  <div>已答 {answeredN} / {totalQ} 题{taking.mode === 'exam' ? ` · 剩余 ${formatClock(remainOf(taking))}` : ' · 自由练习不限时'}</div>
-                  <ProgressBar value={answeredN} max={totalQ} />
-                </div> : pdfState === 'missing' ? <div className="text-rose-600">原卷 PDF 未挂载，补齐后才能开始计时</div>
-                  : <div className="text-slate-500">{pdfState === 'ready' ? '原卷可打开' : '正在检测原卷…'}</div>}
-              </div>
-            </button>
+            </div>
           })}
           </div> : <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">暂无真题</div>}
         </section>
-        <aside>
+        <aside className="hidden lg:block">
           <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-5">
             <p className="text-xs font-semibold text-blue-600">当前选择</p>
             <p className="mt-3 text-5xl font-semibold">{selected?.year ?? '—'}</p>
@@ -434,9 +450,7 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
               <ProgressBar value={answeredCountOf(selectedTaking)} max={selected?.questions.length ?? 0} />
             </div>}
             {pdfStates[selectedYear] === 'missing' && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[11px] leading-5 text-rose-600">原卷 PDF 未挂载 · 补齐后才能开始计时</p>}
-            {selectedTaking ? <button type="button" onClick={() => onResume(selectedTaking)} className={`${primary} mt-5 w-full`}>继续{modeNoun(selectedTaking.mode)}</button>
-              : selectedDraft?.stage === 'result' ? <button type="button" onClick={() => onReview(selectedYear)} className={`${primary} mt-5 w-full`}>查看最近答卷</button>
-              : <button type="button" disabled={!selected || pdfStates[selectedYear] !== 'ready'} onClick={() => selected && onStart(selected.year)} className={`${primary} mt-5 w-full`}>{pdfStates[selectedYear] === 'checking' ? '正在检测原卷…' : pdfStates[selectedYear] === 'missing' ? '原卷未就绪 · 暂时无法开始' : nav.mode === 'exam' ? '查看须知并进入考场' : '查看须知并开始练习'}</button>}
+            {(() => { const entry = entryAction(selectedYear, selectedDraft, selectedTaking, pdfStates[selectedYear]); return <button type="button" disabled={entry.disabled} onClick={entry.onClick} className={`${primary} mt-5 w-full`}>{entry.label}</button> })()}
             {pdfStates[selectedYear] === 'ready' && <a href={selected?.paperUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center text-xs text-slate-500 underline">仅预览原卷</a>}
           </div>
         </aside>
