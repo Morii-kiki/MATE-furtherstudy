@@ -7,7 +7,7 @@ import RouteMotion from './components/RouteMotion'
 import ToastContainer from './components/Toast'
 import { initXp, useAppStore } from './store/appStore'
 import { reportClientError } from './utils/clientErrorReporter'
-import { initializeSync } from './utils/sync'
+import { clearTransientUiState, initializeSync } from './utils/sync'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db/db'
 import { applyUiMotionPreference } from './utils/uiMotion'
@@ -55,6 +55,17 @@ const routeModules: Record<string, () => Promise<unknown>> = {
   '/login': () => import('./pages/Login'), '/tutorial': () => import('./pages/Tutorial'),
 }
 const prepareRoute = (pathname: string) => (routeModules[pathname.startsWith('/lessons/') ? '/lessons' : pathname] || routeModules['/'])()
+
+/** 区分「应用内刷新」与「关闭程序/标签后重开」：新会话不恢复上次的进行中界面，草稿与历史仍保留。 */
+const SESSION_MARKER = 'mate_session_alive';
+function resetTransientOnFreshSession() {
+  try {
+    if (sessionStorage.getItem(SESSION_MARKER) === '1') return;
+    sessionStorage.setItem(SESSION_MARKER, '1');
+  } catch { return; }
+  clearTransientUiState();
+}
+resetTransientOnFreshSession();
 
 function StudentLayout({ navigationType }: { navigationType: NavigationType }) {
   const location = useLocation()

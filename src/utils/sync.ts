@@ -17,9 +17,28 @@ export const setAuth = (token: string, username: string, lessonId?: string, stud
   const fallback = study === 'math' || study === 'english' || study === 'chinese' ? '/study?subject=' + study : '/'
   location.assign(lessonId ? `/lessons/${encodeURIComponent(lessonId)}` : fallback)
 }
+/** 复位进行中的界面状态（语文真题当前页、AI 老师当前会话），保留草稿、答案与历史记录。 */
+export const clearTransientUiState = () => {
+  try {
+    const navRaw = localStorage.getItem('mate-zh-exam-nav-v2')
+    if (navRaw) {
+      const nav = JSON.parse(navRaw) as Record<string, unknown>
+      localStorage.setItem('mate-zh-exam-nav-v2', JSON.stringify({
+        ...nav, level: 'list', year: null, index: 0, scrollTop: 0, returnTo: 'list',
+      }))
+    }
+    const aiRaw = localStorage.getItem('mate-zh-ai-memory-v1')
+    if (aiRaw) {
+      const memory = JSON.parse(aiRaw) as Record<string, unknown>
+      localStorage.setItem('mate-zh-ai-memory-v1', JSON.stringify({ ...memory, activeId: '' }))
+    }
+  } catch { /* storage unavailable */ }
+}
+
 export const clearAuth = () => {
   localStorage.removeItem('mate_cloud_token')
   localStorage.removeItem('mate_cloud_user')
+  clearTransientUiState()
   for (const storage of [localStorage, sessionStorage]) {
     for (const key of Object.keys(storage)) if (key.startsWith('mate_user_ai_key')) storage.removeItem(key)
   }
