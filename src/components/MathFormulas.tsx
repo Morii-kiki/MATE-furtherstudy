@@ -8,7 +8,15 @@ type ModuleFilter = '全部' | (typeof MATH_FORMULA_MODULES)[number]['code']
 const searchable = (item: MathFormula) => [
   item.title, item.expression, item.condition || '', item.note || '',
   item.example || '', item.keywords || '', moduleLabel(item.moduleCode), item.moduleCode,
+  item.analysis ? Object.values(item.analysis).join(' ') : '',
 ].join(' ').toLowerCase()
+
+const ANALYSIS_BLOCKS: { key: keyof NonNullable<MathFormula['analysis']>; label: string; hint: string }[] = [
+  { key: 'symbols', label: '符号含义', hint: '先认清每个字母表示什么' },
+  { key: 'reasoning', label: '推导原理', hint: '公式为什么成立' },
+  { key: 'steps', label: '使用步骤', hint: '做题时怎么套、哪里容易错' },
+  { key: 'example', label: '例题演算', hint: '代入具体数字走一遍' },
+]
 
 export default function MathFormulas() {
   const [query, setQuery] = useState('')
@@ -53,7 +61,7 @@ export default function MathFormulas() {
   return <div className="academy-list">
     <h2 className="mb-2">公式</h2>
     <p className="mb-6 text-sm" style={{ color: 'var(--quiet)' }}>
-      浙江专升本《高等数学》公式速查 · 按 M0–M9 考纲模块整理，点击展开查看适用条件与易错要点（以当年公告为准）。
+      浙江专升本《高等数学》公式速查 · 按 M0–M9 考纲模块整理，点击展开查看公式解析、适用条件与易错要点（以当年公告为准）。
     </p>
 
     <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -103,6 +111,25 @@ export default function MathFormulas() {
             {copiedId === item.id ? '✓ 已复制' : '复制公式'}
           </button>
         </div>
+        {item.analysis && <section className="mt-4" data-formula-analysis={item.id} aria-label={`${item.title} 公式解析`}>
+          <div className="mb-3 flex items-center gap-2">
+            <b className="text-sm font-bold" style={{ color: 'var(--pine)' }}>公式解析</b>
+            <span className="h-px flex-1" style={{ background: 'var(--line)' }} />
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {ANALYSIS_BLOCKS.map((block) => (
+              <div key={block.key} className="rounded-lg border px-3.5 py-3"
+                data-analysis-block={block.key}
+                style={{ borderColor: 'var(--line)', background: 'var(--wash)' }}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <b className="text-xs font-semibold" style={{ color: 'var(--ink)' }}>{block.label}</b>
+                  <span className="text-[11px] opacity-70" style={{ color: 'var(--quiet)' }}>{block.hint}</span>
+                </div>
+                <p className="mt-1.5 text-[13px] leading-6" style={{ color: 'var(--ink)' }}>{item.analysis?.[block.key]}</p>
+              </div>
+            ))}
+          </div>
+        </section>}
         {item.condition && <p className="mt-3"><b>适用条件：</b>{item.condition}</p>}
         {item.note && <p className="mt-2"><b>要点提醒：</b>{item.note}</p>}
         {item.example && <p className="mt-2"><b>例题：</b>{item.example}</p>}

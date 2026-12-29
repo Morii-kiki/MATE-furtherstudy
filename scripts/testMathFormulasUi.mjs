@@ -29,18 +29,38 @@ try {
   assert.equal(await page.locator('[data-formula-id]').count(), MATH_FORMULAS.length)
   assert.equal(await page.getByText(`显示 ${MATH_FORMULAS.length} / ${MATH_FORMULAS.length} 条公式`).count(), 1)
 
+  // Formula analysis is shown for the expanded formula with four explanatory blocks.
+  const firstFormula = page.locator('[data-formula-id]').first()
+  assert.equal(await firstFormula.locator('[data-formula-analysis]').count(), 1)
+  assert.equal(await firstFormula.locator('[data-analysis-block]').count(), 4)
+  assert.match(await firstFormula.locator('[data-analysis-block="reasoning"]').innerText(), /平方差/)
+  assert.match(await firstFormula.locator('[data-analysis-block="example"]').innerText(), /x\+1/)
+
   await page.getByPlaceholder('搜索公式名称、表达式或要点').fill('洛必达')
   assert.ok(await page.locator('[data-formula-id]').count() >= 1)
-  assert.match(await page.locator('[data-formula-id]').first().innerText(), /洛必达法则/)
+  const lhopital = MATH_FORMULAS.find((item) => item.title === '洛必达法则')
+  const lhopitalCard = page.locator(`[data-formula-id="${lhopital.id}"]`)
+  assert.equal(await lhopitalCard.count(), 1)
+  assert.match(await lhopitalCard.locator('[data-analysis-block="reasoning"]').innerText(), /柯西中值定理/)
+  await page.getByPlaceholder('搜索公式名称、表达式或要点').fill('积分因子')
+  assert.equal(await page.locator('[data-formula-id]').count(), 1)
+  assert.match(await page.locator('[data-formula-id]').first().innerText(), /一阶线性微分方程/)
   await page.getByPlaceholder('搜索公式名称、表达式或要点').fill('')
 
   await page.getByRole('button', { name: 'M9 向量与空间几何', exact: true }).click()
   assert.equal(await page.locator('[data-formula-id]').count(), 9)
+  assert.equal(await page.locator('[data-formula-id][open] [data-analysis-block]').count(), 9 * 4)
   assert.ok(await page.getByText('向量积（叉积）').count() >= 1)
   const lessonHref = await page.locator('[data-formula-id] a[href^="/lessons/"]').first().getAttribute('href')
   assert.ok(lessonHref?.startsWith('/lessons/math-'))
   await page.getByRole('button', { name: '全部', exact: true }).click()
   assert.equal(await page.locator('[data-formula-id]').count(), MATH_FORMULAS.length)
+  assert.equal(await page.locator('[data-formula-id][open] [data-analysis-block]').count(), 4)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  assert.ok(overflow <= 1, `手机视口出现横向溢出：${overflow}px`)
+  await page.setViewportSize({ width: 1440, height: 900 })
 
   // English vocabulary remains intact.
   await page.goto(`${origin}/vocabulary`, { waitUntil: 'networkidle' })

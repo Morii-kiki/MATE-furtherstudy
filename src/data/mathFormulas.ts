@@ -2,6 +2,8 @@
  * 浙江专升本《高等数学》公式手册（参考现行大纲，以当年公告为准）。
  * 表达式采用纯文本数学记号，便于检索、复制与在任意设备上稳定显示。
  */
+import { FORMULA_ANALYSES, type FormulaAnalysis } from './mathFormulaAnalysis.ts'
+
 export interface MathFormula {
   id: string
   moduleCode: string
@@ -13,6 +15,8 @@ export interface MathFormula {
   keywords?: string
   lessonId?: string
   topic?: string
+  /** 符号含义、推导原理、使用步骤与例题演算 */
+  analysis?: FormulaAnalysis
 }
 
 export const MATH_FORMULA_MODULES = [
@@ -474,6 +478,7 @@ export const MATH_FORMULAS: MathFormula[] = drafts.map((draft, index) => ({
   id: `formula-${draft.moduleCode.toLowerCase()}-${String(index + 1).padStart(2, '0')}`,
   lessonId: draft.lessonId || MODULE_LESSON[draft.moduleCode],
   topic: draft.topic || MODULE_TOPIC[draft.moduleCode],
+  analysis: FORMULA_ANALYSES[draft.title],
 }))
 
 export const moduleLabel = (code: string) => MATH_FORMULA_MODULES.find((item) => item.code === code)?.label || code

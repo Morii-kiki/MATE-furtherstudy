@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MATH_FORMULAS, MATH_FORMULA_MODULES, moduleLabel } from '../src/data/mathFormulas.ts'
+import { FORMULA_ANALYSES } from '../src/data/mathFormulaAnalysis.ts'
 import { LESSON_UNITS } from '../src/data/lessonUnits.ts'
 import { mathTopics } from '../src/utils/practiceTopics.ts'
 
@@ -35,4 +36,25 @@ test('core exam formulas are present with their key expressions', () => {
   assert.ok(find('平面方程')?.expression.includes('Ax + By + Cz + D = 0'))
   assert.ok(find('向量积（叉积）')?.expression.includes('x₁y₂ − y₁x₂'))
   assert.ok(find('泰勒公式与常用展开')?.expression.includes('sin x'))
+})
+
+test('every formula has a complete worked analysis', () => {
+  assert.equal(Object.keys(FORMULA_ANALYSES).length, MATH_FORMULAS.length)
+  const fields = ['symbols', 'reasoning', 'steps', 'example']
+  for (const item of MATH_FORMULAS) {
+    assert.ok(item.analysis, `缺少公式解析：${item.id}`)
+    for (const field of fields) {
+      assert.ok(typeof item.analysis[field] === 'string' && item.analysis[field].trim().length >= 12,
+        `公式解析字段不完整：${item.id}.${field}`)
+    }
+  }
+  const workedExamples = MATH_FORMULAS.filter((item) => /[=⇔→]/.test(item.analysis.example))
+  assert.ok(workedExamples.length >= MATH_FORMULAS.length - 2, '例题应包含演算或等价变形过程')
+  const extraKeys = Object.keys(FORMULA_ANALYSES).filter((title) => !MATH_FORMULAS.some((item) => item.title === title))
+  assert.deepEqual(extraKeys, [], '存在与公式表不对应的解析条目')
+  const lhopital = MATH_FORMULAS.find((item) => item.title === '洛必达法则')
+  assert.match(lhopital.analysis.reasoning, /柯西中值定理/)
+  assert.match(lhopital.analysis.example, /eˣ/)
+  const ode = MATH_FORMULAS.find((item) => item.title === '一阶线性微分方程')
+  assert.match(ode.analysis.reasoning, /积分因子/)
 })
