@@ -64,6 +64,10 @@ const formatQuestionAnswer = (question: Question, value?: string) => {
   }
   return value
 }
+const SUBMITTED_ANSWER = '__submitted__'
+const isGradedPracticeAnswer = (question: Question, value?: string) => question.type === 'single'
+  || value === '__self_correct__'
+  || value === '__self_wrong__'
 
 export default function Practice() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -228,6 +232,15 @@ export default function Practice() {
     }
   }
 
+  const submitDraft = (question: Question) => {
+    if (subject !== 'chinese' || question.type === 'single' || !drafts[question.id]?.trim()) return
+    const nextAnswers = { ...answers, [question.id]: SUBMITTED_ANSWER }
+    setAnswers(nextAnswers)
+    const next = nextUnansweredIndex(nextAnswers, current)
+    if (next >= 0) setCurrent(next)
+    else void finish(nextAnswers)
+  }
+
   const addWrong = async (question: Question) => {
     if (addedSet.has(question.id)) return
     const added = await addToWrongBook(question)
@@ -241,11 +254,12 @@ export default function Practice() {
     if (!attempted.length) { setPhase('setup'); return }
     setFinishing(true)
     try {
+      const graded = attempted.filter((question) => isGradedPracticeAnswer(question, finalAnswers[question.id]))
       const answerIsCorrect = (question: Question) => question.type === 'single'
         ? finalAnswers[question.id] === question.answer
         : finalAnswers[question.id] === '__self_correct__'
-      const mistakes = attempted.filter((question) => !answerIsCorrect(question))
-      const correct = attempted.length - mistakes.length
+      const mistakes = graded.filter((question) => !answerIsCorrect(question))
+      const correct = graded.length - mistakes.length
       const xp = correct * XP.practiceQuestion + (correct === questions.length ? XP.practicePerfect : 0)
       await db.transaction('rw', db.wrongQuestions, db.sessions, db.settings, async () => {
         for (const question of mistakes) await recordWrongAnswer(question, drafts[question.id] || finalAnswers[question.id])
@@ -367,9 +381,14 @@ export default function Practice() {
 
             {question.type !== 'single' && (
               <div className="mt-6 space-y-3">
-                <textarea value={drafts[question.id] || ''} onChange={(event) => setDrafts((currentDrafts) => ({ ...currentDrafts, [question.id]: event.target.value }))} rows={question.practiceType === 'english-writing' || question.practiceType === 'chinese-writing' ? 9 : question.practiceType === 'chinese-reading' ? 7 : 5} placeholder="在这里写下答案或关键步骤。完成后再核对参考答案。" className={textareaClass} />
+                <textarea value={drafts[question.id] || ''} onChange={(event) => setDrafts((currentDrafts) => ({ ...currentDrafts, [question.id]: event.target.value }))} rows={question.practiceType === 'english-writing' || question.practiceType === 'chinese-writing' ? 9 : question.practiceType === 'chinese-reading' ? 7 : 5} placeholder={chineseFlow ? '在这里写下你的答案，填写后点击「提交本题」，全部完成后查看答案解析。' : '在这里写下答案或关键步骤。完成后再核对参考答案。'} className={textareaClass} />
                 {!hasRevealed ? (
-                  <Button onClick={() => revealReference(question)} variant="secondary">{chineseFlow ? '查看参考答案并自评' : '核对参考答案'}</Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {chineseFlow && (
+                      <Button onClick={() => submitDraft(question)} disabled={!drafts[question.id]?.trim()}>提交本题 →</Button>
+                    )}
+                    <Button onClick={() => revealReference(question)} variant="secondary">{chineseFlow ? '查看参考答案并自评' : '核对参考答案'}</Button>
+                  </div>
                 ) : (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                     <div className="text-xs font-semibold uppercase tracking-wide text-amber-700">参考答案 / 评分要点</div>
@@ -399,7 +418,7 @@ export default function Practice() {
             <div className="mt-7 flex items-center justify-between border-t border-slate-100 pt-5">
               <Button onClick={() => setCurrent((index) => Math.max(0, index - 1))} disabled={current === 0} variant="secondary">{chineseFlow ? '← 返回上一题' : '上一题'}</Button>
               {chineseFlow
-                ? <span className="max-w-[320px] text-right text-xs leading-5 text-slate-400">选择或提交后自动进入下一题，全部完成后统一查看答案与解析</span>
+                ? <span className="max-w-[320px] text-right text-xs leading-5 text-slate-400">选择或点击「提交本题」后自动进入下一题，全部完成后统一查看答案与解析</span>
                 : current === questions.length - 1
                   ? <Button onClick={() => void finish()} disabled={finishing}>完成并查看诊断</Button>
                   : <Button onClick={() => setCurrent((index) => Math.min(questions.length - 1, index + 1))}>下一题 →</Button>}
@@ -432,15 +451,18 @@ export default function Practice() {
 
   if (phase === 'result') {
     const attempted = questions.filter(isAttempted)
-    const correct = attempted.filter(isCorrect).length
-    const accuracy = Math.round((correct / Math.max(1, attempted.length)) * 100)
+    const graded = attempted.filter((question) => isGradedPracticeAnswer(question, answers[question.id]))
+    const pendingCount = attempted.length - graded.length
+    const correct = graded.filter(isCorrect).length
+    const accuracy = graded.length ? Math.round((correct / graded.length) * 100) : 0
     const breakdown = [...new Set(questions.map((question) => question.practiceType))].map((type) => {
       const group = questions.filter((question) => question.practiceType === type)
       const groupAttempted = group.filter(isAttempted)
-      const groupCorrect = groupAttempted.filter(isCorrect).length
-      return { type, meta: PRACTICE_TYPES.find((item) => item.id === type), total: group.length, attempted: groupAttempted.length, correct: groupCorrect, accuracy: Math.round(groupCorrect / Math.max(1, groupAttempted.length) * 100) }
+      const groupGraded = groupAttempted.filter((question) => isGradedPracticeAnswer(question, answers[question.id]))
+      const groupCorrect = groupGraded.filter(isCorrect).length
+      return { type, meta: PRACTICE_TYPES.find((item) => item.id === type), total: group.length, attempted: groupAttempted.length, graded: groupGraded.length, pending: groupAttempted.length - groupGraded.length, correct: groupCorrect, accuracy: groupGraded.length ? Math.round(groupCorrect / groupGraded.length * 100) : 0 }
     })
-    const weakest = [...breakdown].filter((item) => item.attempted > 0).sort((a, b) => a.accuracy - b.accuracy)[0]
+    const weakest = [...breakdown].filter((item) => item.graded > 0).sort((a, b) => a.accuracy - b.accuracy)[0]
     return (
       <Page width="standard" className="space-y-5">
         <div className="overflow-hidden rounded-2xl bg-slate-950 px-7 py-7 text-white shadow-[0_18px_45px_rgb(15_23_42/0.18)]">
@@ -448,39 +470,40 @@ export default function Practice() {
             <div>
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">Practice diagnosis</div>
               <h1 className="mt-2 text-2xl font-bold">这组练习完成了</h1>
-              <p className="mt-2 text-sm text-slate-300">{attempted.length < questions.length ? `${questions.length - attempted.length} 题未作答，不计入正确率。` : weakest && weakest.accuracy < 80 ? `下一组优先练 ${weakest.meta?.label}，更容易补到真实缺口。` : '本组各题型表现稳定，可以提高题量或难度。'}</p>
+              <p className="mt-2 text-sm text-slate-300">{attempted.length < questions.length ? `${questions.length - attempted.length} 题未作答，不计入正确率。` : pendingCount > 0 ? `已提交的 ${pendingCount} 道自评题未计分，可在答案与解析中核对；如需计入正确率，可在练习中先自评。` : weakest && weakest.accuracy < 80 ? `下一组优先练 ${weakest.meta?.label}，更容易补到真实缺口。` : '本组各题型表现稳定，可以提高题量或难度。'}</p>
             </div>
             <div className="flex items-end gap-6">
-              <div><div className="text-4xl font-bold">{accuracy}<span className="text-lg text-slate-400">%</span></div><div className="mt-1 text-xs text-slate-400">有效正确率</div></div>
+              <div><div className="text-4xl font-bold">{graded.length ? accuracy : '—'}{graded.length > 0 && <span className="text-lg text-slate-400">%</span>}</div><div className="mt-1 text-xs text-slate-400">有效正确率</div></div>
               <div><div className="text-xl font-bold text-amber-300">+{xpGained}</div><div className="mt-1 text-xs text-slate-400">XP</div></div>
             </div>
           </div>
         </div>
 
-        <Card title="按题型诊断" action={<span className="text-xs text-slate-400">答对 {correct} / 作答 {attempted.length}</span>}>
+        <Card title="按题型诊断" action={<span className="text-xs text-slate-400">答对 {correct} / 已评分 {graded.length} 题</span>}>
           <div className="divide-y divide-slate-100">
             {breakdown.map((item) => (
               <div key={item.type} className="grid grid-cols-[minmax(0,1fr)_90px_56px] items-center gap-4 py-4">
-                <div><div className="text-sm font-semibold text-slate-800">{item.meta?.label}</div><div className="mt-1 text-xs text-slate-400">本组 {item.total} 题 · 作答 {item.attempted} 题</div></div>
-                <ProgressBar value={item.correct} max={Math.max(1, item.attempted)} color={item.accuracy >= 80 ? 'bg-emerald-500' : item.accuracy >= 60 ? 'bg-amber-500' : 'bg-rose-500'} />
-                <div className={`text-right text-sm font-bold ${item.accuracy >= 80 ? 'text-emerald-600' : item.accuracy >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{item.attempted ? `${item.accuracy}%` : '未答'}</div>
+                <div><div className="text-sm font-semibold text-slate-800">{item.meta?.label}</div><div className="mt-1 text-xs text-slate-400">本组 {item.total} 题 · 作答 {item.attempted} 题{item.pending ? ` · 待自评 ${item.pending} 题` : ''}</div></div>
+                <ProgressBar value={item.correct} max={Math.max(1, item.graded)} color={item.accuracy >= 80 ? 'bg-emerald-500' : item.accuracy >= 60 ? 'bg-amber-500' : 'bg-rose-500'} />
+                <div className={`text-right text-sm font-bold ${!item.graded ? 'text-amber-600' : item.accuracy >= 80 ? 'text-emerald-600' : item.accuracy >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>{item.graded ? `${item.accuracy}%` : item.pending ? '待自评' : '未答'}</div>
               </div>
             ))}
           </div>
         </Card>
 
         {subject === 'chinese' && (
-          <Card title="答案与解析" action={<span className="text-xs text-slate-400">全部题目已完成 · 答错的题目默认展开</span>}>
+          <Card title="答案与解析" action={<span className="text-xs text-slate-400">全部题目已完成 · 答错或待自评题目默认展开</span>}>
             <div className="space-y-3">
               {questions.map((item, index) => {
                 const single = item.type === 'single'
                 const correct = isCorrect(item)
+                const pending = !single && answers[item.id] === SUBMITTED_ANSWER
                 const userAnswer = single ? formatQuestionAnswer(item, answers[item.id]) : (drafts[item.id] || '未填写')
                 return (
-                  <details key={item.id} data-review-question={item.id} open={!correct} className="rounded-xl border border-slate-200 bg-white">
+                  <details key={item.id} data-review-question={item.id} open={!correct || pending} className="rounded-xl border border-slate-200 bg-white">
                     <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                       <span className="font-medium text-slate-800">第 {index + 1} 题 · {PRACTICE_TYPES.find((type) => type.id === item.practiceType)?.label || item.section}</span>
-                      <span className={correct ? 'rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700' : 'rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700'}>{single ? (correct ? '答对' : '答错') : (correct ? '自评掌握' : '仍需复习')}</span>
+                      <span className={pending ? 'rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700' : correct ? 'rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700' : 'rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700'}>{pending ? '待自评' : single ? (correct ? '答对' : '答错') : (correct ? '自评掌握' : '仍需复习')}</span>
                     </summary>
                     <div className="space-y-3 border-t border-slate-100 px-4 py-4 text-sm leading-6">
                       {item.passage && <details className="rounded-lg bg-slate-50 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-600">查看题目材料</summary><div className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{item.passage}</div></details>}
