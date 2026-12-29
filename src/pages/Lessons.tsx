@@ -4,6 +4,7 @@ import { Link, useParams, useLocation } from 'react-router-dom'
 import SceneVisual from '../components/lesson/SceneVisual'
 import { LessonArtwork, LessonTranscript, TeachingCue } from '../components/lesson/LessonPresentation'
 import NarratedLessonVideo from '../components/lesson/NarratedLessonVideo'
+import VideoLessonStudio from '../components/lesson/VideoLessonStudio'
 import { useLessonMotion } from '../components/lesson/useLessonMotion'
 import '../components/lesson/lessons.css'
 import { LESSON_UNITS, MATH_MODULE_INFO, getLessonUnit, type LessonQuestion, type LessonUnit } from '../data/lessonUnits'
@@ -167,7 +168,9 @@ function LessonPreview({ lesson }: { lesson: LessonUnit }) {
       <span>讲解预览 · 登录后可练习、复测和跨设备续学</span>
       <Link to={`/login?lesson=${lesson.id}`} className="inline-flex min-h-11 items-center rounded-lg bg-blue-600 px-4 font-medium text-white">登录继续本课 →</Link>
     </div>
-    {video && <video controls playsInline preload="none" aria-label={lesson.title} poster={video.poster} className="aspect-video w-full rounded-2xl bg-slate-950">
+    {video?.studio ? <VideoLessonStudio lesson={lesson} video={video} busy={false} continueLabel="登录继续本课"
+      onContinue={() => { window.location.href = `/login?lesson=${lesson.id}` }}
+      onOpenSteps={() => { /* 访客预览已有下方图文讲解 */ }} /> : video && <video controls playsInline preload="none" aria-label={lesson.title} poster={video.poster} className="aspect-video w-full rounded-2xl bg-slate-950">
       <source src={video.src} type="video/mp4" />
       <track kind="captions" src={video.captions} srcLang="zh-CN" label="中文字幕" />
       <track kind="chapters" src={video.chapters} srcLang="zh-CN" label="讲解章节" />
@@ -389,14 +392,21 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
       <div ref={contentRef} className="lesson-content min-w-0 space-y-5" data-motion-state="idle" data-phase={phase} aria-busy={viewBusy}>
         {phase === 'scenes' && <>
           {narratedVideo && <div className="lesson-teaching-modes" role="group" aria-label="讲解方式"><button type="button" aria-pressed={teachingMode === 'video'} disabled={busy || viewBusy} onClick={() => { setPlaying(false); setTeachingMode('video') }}>视频讲解</button><button type="button" aria-pressed={teachingMode === 'steps'} disabled={busy || viewBusy} onClick={() => setTeachingMode('steps')}>图文练习</button></div>}
-          {narratedVideo && teachingMode === 'video' ? <NarratedLessonVideo
+          {narratedVideo && teachingMode === 'video' ? (narratedVideo.studio ? <VideoLessonStudio
+            lesson={lesson}
+            video={narratedVideo}
+            busy={busy || viewBusy || saved === undefined || attemptRows === undefined}
+            continueLabel={replayMode || !!saved && (saved.status !== 'in-progress' || saved.currentSceneId === 'result') ? '返回学习结果' : '开始课末练习'}
+            onContinue={() => { void (replayMode || !!saved && (saved.status !== 'in-progress' || saved.currentSceneId === 'result') ? returnToResult() : openIndependent()) }}
+            onOpenSteps={() => setTeachingMode('steps')}
+          /> : <NarratedLessonVideo
             video={narratedVideo}
             title={lesson.title}
             busy={busy || viewBusy || saved === undefined || attemptRows === undefined}
             continueLabel={replayMode || !!saved && (saved.status !== 'in-progress' || saved.currentSceneId === 'result') ? '返回学习结果' : '开始课末练习'}
             onContinue={() => { void (replayMode || !!saved && (saved.status !== 'in-progress' || saved.currentSceneId === 'result') ? returnToResult() : openIndependent()) }}
             onOpenSteps={() => setTeachingMode('steps')}
-          /> : <>
+          />) : <>
           {replayMode && <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">回看模式：动画和讲解可重放，已结算的独立练习与复测不会被重写。</div>}
           <section className="lesson-stage" aria-label="互动讲解台" data-scene-id={scene.id}>
             <div className="lesson-stage-heading"><div><div className="lesson-eyebrow">场景 {sceneIndex + 1} / {lesson.scenes.length} · 分步讲解</div><h2>{scene.title}</h2></div><span className="lesson-stage-index" aria-hidden="true">{String(sceneIndex + 1).padStart(2, '0')}</span></div>

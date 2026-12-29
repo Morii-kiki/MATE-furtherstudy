@@ -1,0 +1,69 @@
+{
+  "id": "math-limit-computation",
+  "title": "极限计算、等价无穷小与重要极限",
+  "moduleCode": "M2",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "先代入，再决定怎么变形",
+      "captions": [
+        "求极限第一步是把趋近值代入试算：",
+        "若得到确定数就直接写出；",
+        "若是 0/0 这类未定式，再因式分解、有理化或约去零因子。",
+        "例如 (x²−1)/(x−1) 在 x→1 时先约分为 x+1。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-computation/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-computation/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "记住常用等价无穷小",
+      "captions": [
+        "当 x→0 时：",
+        "sin x ~ x，tan x ~ x，ln(1+x) ~ x，eˣ−1 ~ x，1−cos x ~ x²/2，arcsin x ~ x。",
+        "等价替换一般只用于乘除因子；",
+        "在加减中直接替换可能丢失高阶项，需要拆分或整体展开。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-computation/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-computation/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "重要极限一：sin u / u",
+      "captions": [
+        "lim(x→0) sin x/x = 1。",
+        "更一般地，只要 u→0，就有 lim sin u/u = 1。",
+        "因此 lim(x→0) sin 3x/x = lim 3·(sin 3x)/(3x) = 3，关键是凑出与角度完全相同的分母。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-computation/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-computation/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "重要极限二：(1+1/u)ᵘ",
+      "captions": [
+        "lim(x→∞)(1+1/x)ˣ = e。",
+        "使用时括号内是“1 + 一个趋于 0 的量”，指数恰好是这个量的倒数。",
+        "例如 (1+3/x)ˣ = [(1+1/(x/3))^{x/3}]³ → e³。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-computation/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-computation/3-yunxi.mp3"
+      }
+    }
+  ]
+}

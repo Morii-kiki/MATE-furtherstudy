@@ -100,6 +100,7 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.pdf': 'application/pdf',
   '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
   '.vtt': 'text/vtt; charset=utf-8',
 }
 
@@ -1386,7 +1387,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (fs.existsSync(file)) {
     const ext = path.extname(file)
-    if (ext === '.mp4') {
+    if (ext === '.mp4' || ext === '.mp3') {
       if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return }
       sendFile(req, res, file, MIME[ext])
       return

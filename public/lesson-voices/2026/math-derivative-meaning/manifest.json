@@ -1,0 +1,69 @@
+{
+  "id": "math-derivative-meaning",
+  "title": "导数的意义：割线怎样变成切线",
+  "moduleCode": "M3",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "先看两点之间的平均变化",
+      "captions": [
+        "在 y=x² 上取 x=1 和 x=1+h 两点，h≠0。",
+        "连接两点的割线斜率是 [(1+h)²−1]/h。",
+        "图上的第二点可以向第一点移动，但两点尚未重合。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-meaning/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-meaning/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "约去 h 之前，先记住 h≠0",
+      "captions": [
+        "展开得到 (2h+h²)/h；",
+        "因为此时 h≠0，差商可化为 2+h。",
+        "若 h=1，割线斜率是 3；",
+        "若 h=0.1，则是 2.1。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-meaning/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-meaning/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "让第二点趋近，而不是令 h 直接等于 0",
+      "captions": [
+        "当 h 趋近 0，第二点沿抛物线靠近 (1,1)，割线趋向切线，斜率 2+h 趋向 2。",
+        "原差商在 h=0 时是 0/0、没有定义；",
+        "导数取的是极限。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-meaning/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-meaning/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "把方法迁移到新位置",
+      "captions": [
+        "分步例题：",
+        "y=x² 在 x=2 处，差商为 [(2+h)²−2²]/h=(4h+h²)/h=4+h（h≠0）。",
+        "令 h→0，切线斜率为 4。",
+        "函数值 y(2)=4 碰巧也等于 4，但函数值和导数是不同量，换一个位置就能区分。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-meaning/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-meaning/3-yunxi.mp3"
+      }
+    }
+  ]
+}

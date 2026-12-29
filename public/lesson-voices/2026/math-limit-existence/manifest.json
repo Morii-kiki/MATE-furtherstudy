@@ -1,0 +1,69 @@
+{
+  "id": "math-limit-existence",
+  "title": "左右极限、极限存在与连续",
+  "moduleCode": "M2",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "从左右两侧分别靠近",
+      "captions": [
+        "x 从比 a 小的方向靠近叫左极限，从比 a 大的方向靠近叫右极限。",
+        "只有左右极限相等，才说 x→a 时极限存在。",
+        "若两侧趋向不同数值，极限就不存在。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-existence/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-existence/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "空心点不妨碍极限存在",
+      "captions": [
+        "例题 f(x)=(x²−1)/(x−1)（x≠1）。",
+        "当 x≠1 时可化为 x+1，所以 x→1 时 f(x)→2。",
+        "虽然 x=1 处是空心点、f(1) 未定义，极限依然是 2：",
+        "极限关心的是附近，不是这一点本身。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-existence/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-existence/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "连续要同时满足三个条件",
+      "captions": [
+        "函数在 x=a 连续，需要：",
+        "f(a) 有定义、lim(x→a) f(x) 存在、且两者相等。",
+        "任何一条不满足就是间断。",
+        "例如 f(x)=x+1（x≠1）且 f(1)=3，极限是 2 而函数值是 3，所以在 x=1 处不连续。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-existence/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-existence/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "分清第一类与第二类间断",
+      "captions": [
+        "左右极限都存在：",
+        "相等但不等于函数值是“可去间断”，不相等是“跳跃间断”，两者合称第一类间断。",
+        "若至少一侧极限不存在或为无穷（如 1/(x−1)² 在 x=1 趋于 +∞），就是第二类间断。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-limit-existence/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-limit-existence/3-yunxi.mp3"
+      }
+    }
+  ]
+}
