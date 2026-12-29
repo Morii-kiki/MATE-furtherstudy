@@ -161,6 +161,8 @@ export interface AiConversation {
   topicSummary?: string
   /** 是否启用树形对话（默认关闭，线性对话） */
   treeMode?: boolean
+  /** 语文 AI 老师对话类型（自由提问 / 诗歌理解等） */
+  dialogType?: string
 }
 
 export interface AiMessage {

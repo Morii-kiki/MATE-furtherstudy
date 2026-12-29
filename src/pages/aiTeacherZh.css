@@ -610,7 +610,7 @@
 .zh-qwen-type-option:hover { background: #f1f5f8; }
 .zh-qwen-type-option.active { background: #e3eef2; color: #245476; }
 .zh-qwen-type-hint { flex: none; color: #506078; font-size: 10.5px; font-weight: 400; }
-.zh-qwen-fold-tip { min-width: 0; color: #506078; font-size: 12px; line-height: 1.5; }
+.zh-qwen-fold-tip { min-width: 0; flex: 1; overflow: hidden; color: #506078; font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .zh-qwen-send {
   display: grid;
   place-items: center;
@@ -641,4 +641,134 @@
   .zh-qwen-input-bar > .flex-1 { display: none; }
   .zh-qwen-hero-title { font-size: 23px; }
   .ai-teacher-page.zh-ai-scope .ai-composer.zh-qwen-composer { padding: 4px 10px 10px; }
+}
+
+/* === 统一新版骨架下的语文侧栏与欢迎区 === */
+.ai-welcome.zh-ai-scope {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  background: #f6f9fa;
+}
+.ai-welcome.zh-ai-scope[data-compact="true"] { padding: 0; }
+.ai-welcome.zh-ai-scope .ai-welcome-main { min-width: 0; min-height: 0; height: 100%; }
+.zh-ai-side {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  border-right: 1px solid #e6ecf1;
+  background: #fff;
+}
+.zh-ai-side .zh-ai-search {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #e6ecf1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #182c45;
+  font-size: 12px;
+}
+.zh-ai-side .zh-ai-search:focus { outline: 0; border-color: #245476; background: #fff; }
+.zh-ai-side .zh-ai-group-label {
+  padding: 6px 8px;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.zh-ai-side .zh-ai-empty { padding: 12px 8px; color: #94a3b8; font-size: 12px; }
+.zh-ai-side .zh-ai-answer-box { padding: 8px 4px 4px; }
+.zh-ai-side .zh-ai-answer-select { margin-top: 6px; }
+.zh-ai-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  color: #506078;
+}
+.zh-ai-item:hover { background: #f6f9fa; }
+.zh-ai-item.active { background: #e3eef2; color: #182c45; }
+.zh-ai-item-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 7px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zh-ai-delete-btn {
+  flex: none;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  opacity: 0;
+}
+.zh-ai-item:hover .zh-ai-delete-btn, .zh-ai-delete-btn:focus-visible { opacity: 1; }
+.zh-ai-delete-btn:hover { background: #fff1f2; color: #be123c; }
+.zh-ai-delete-confirm { display: inline-flex; flex: none; gap: 4px; }
+.zh-ai-delete-confirm button {
+  padding: 4px 6px;
+  border: 1px solid #fecdd3;
+  border-radius: 6px;
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.zh-ai-delete-confirm button:last-child { border-color: #d8e3e8; background: #fff; color: #506078; }
+.zh-qwen-welcome-greeting {
+  margin: -18px auto 22px;
+  max-width: 620px;
+  color: #506078;
+  font-size: 14px;
+  line-height: 1.8;
+  text-align: center;
+}
+.ai-start-actions .zh-qwen-chip { min-height: 28px; padding: 0 9px; font-size: 11px; }
+.ai-welcome.zh-ai-scope .ai-start { max-width: 920px; }
+.ai-welcome.zh-ai-scope .zh-qwen-status { max-width: 620px; margin-inline: auto; text-align: left; }
+@media (max-width: 1040px) {
+  .ai-welcome.zh-ai-scope { grid-template-columns: 220px minmax(0, 1fr); }
+}
+@media (max-width: 730px) {
+  .ai-welcome.zh-ai-scope { grid-template-columns: 1fr; }
+  .ai-welcome.zh-ai-scope .zh-ai-side { position: absolute; z-index: 40; inset: 0 auto 0 0; width: 264px; box-shadow: 8px 0 24px rgba(24,44,69,.12); }
+  .ai-welcome.zh-ai-scope .zh-ai-rail { position: absolute; z-index: 40; inset: 0 auto 0 0; width: 44px; background: #fff; border-right: 1px solid #e6ecf1; }
+  .ai-start-actions .zh-qwen-chip { display: none; }
+}
+
+/* 覆盖新版 .ai-start-actions button 的固定 42px 圆形尺寸 */
+.ai-start-actions .zh-qwen-type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+.ai-start-actions .zh-qwen-type-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
 }

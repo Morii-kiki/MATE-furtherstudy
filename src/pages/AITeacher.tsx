@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { selectedCourse } from "../utils/courses";
@@ -22,8 +22,14 @@ import {
 } from "../utils/aiTeacher";
 import { isLoggedIn } from "../utils/sync";
 import { useAdaptiveViewport } from "../utils/adaptiveViewportContext";
+import { papers, loadDraft, paperQuestions, questionPoints, type ExamDraft } from "./zhExamStore";
+import {
+  ZH_DIALOG_TYPES, ZH_GREETINGS, ZH_QUICK_PROMPTS,
+  zhDialogTypeLabel, zhDialogTypePrompt, loadZhAiMemory, saveZhAiMemory,
+  type ZhDialogType,
+} from "./zhAiTeacher";
 import "./aiWelcome.css";
-import ChineseAITeacher from "./ChineseAITeacher";
+import "./aiTeacherZh.css";
 
 const modes = {
   引导模式: "请用引导式教学，先给提示并提一个问题，暂不公布完整答案。",
@@ -232,15 +238,22 @@ const CHANNELS = [
   { value: "user" as const, label: "个人 API" },
 ];
 
-const newConversation = async (subject: AiSubject, channel: AiChannel) => {
+const newConversation = async (
+  subject: AiSubject,
+  channel: AiChannel,
+  meta?: Partial<Pick<AiConversation, "title" | "kind" | "topicKey" | "topicSummary" | "dialogType" | "treeMode">>,
+) => {
   const now = Date.now();
   const conversation: AiConversation = {
     id: crypto.randomUUID(),
-    title: "新对话",
+    title: meta?.title || "新对话",
     subject,
     channel,
     createdAt: now,
     updatedAt: now,
+    ...(meta?.kind ? { kind: meta.kind, topicKey: meta.topicKey, topicSummary: meta.topicSummary } : {}),
+    ...(meta?.dialogType ? { dialogType: meta.dialogType } : {}),
+    ...(meta?.treeMode ? { treeMode: meta.treeMode } : {}),
   };
   await db.aiConversations.add(conversation);
   return conversation.id;
@@ -248,18 +261,26 @@ const newConversation = async (subject: AiSubject, channel: AiChannel) => {
 
 export default function AITeacher() {
   const scope = selectedCourse(useLocation().search);
-  if (scope === "chinese") return <ChineseAITeacher />;
   return <TeacherPanel key={scope} scope={scope} />;
 }
 
 function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
+  const isChinese = scope === "chinese";
+  const zhMemory = useRef(isChinese ? loadZhAiMemory() : null);
+  const location = useLocation();
+  const urlParams = new URLSearchParams(location.search);
+  const prefill = isChinese ? urlParams.get("q") || "" : "";
+  const zhTopicKey = isChinese ? urlParams.get("topic") || "" : "";
+
   const saved = useLiveQuery(
     () => db.aiConversations.orderBy("updatedAt").reverse().toArray(),
     [],
     [],
   );
-  const conversations = scope ? saved.filter((item) => item.subject === scope) : saved;
-  const [activeId, setActiveId] = useState("");
+  const conversations = isChinese
+    ? saved.filter(item => item.subject === "chinese")
+    : scope ? saved.filter((item) => item.subject === scope) : saved;
+  const [activeId, setActiveId] = useState(isChinese ? (zhMemory.current?.activeId || "") : "");
   const active = conversations.find((item) => item.id === activeId);
   const queriedMessages = useLiveQuery(
     (): Promise<AiMessage[]> =>
@@ -271,21 +292,21 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         : Promise.resolve([]),
     [active?.id],
   );
-  const messages: ThreadMessage[] = active
-    ? (queriedMessages ?? []).filter((item) => item.conversationId === active.id)
-    : [];
-  const showWelcome = !active || (active.title === "新对话" && messages.length === 0);
+  const messages = useMemo<ThreadMessage[]>(() => activeId
+    ? (queriedMessages ?? []).filter((item) => item.conversationId === activeId)
+    : [], [queriedMessages, activeId]);
+  const showWelcome = isChinese
+    ? !active || messages.length === 0
+    : !active || (active.title === "新对话" && messages.length === 0);
   const [subject, setSubject] = useState<AiSubject>(scope || "auto");
   const [channel, setChannel] = useState<AiChannel>(() =>
-    getPreferredAiChannel(),
+    isChinese && zhMemory.current?.channel ? zhMemory.current.channel : getPreferredAiChannel(),
   );
-  const [text, setText] = useState("");
+  const [text, setText] = useState(isChinese ? (zhMemory.current?.text || "") : "");
   const [images, setImages] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [serviceStatus, setServiceStatus] = useState<AiServiceStatus | null>(
-    null,
-  );
+  const [serviceStatus, setServiceStatus] = useState<AiServiceStatus | null>(null);
   const [serviceError, setServiceError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -295,6 +316,95 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
+
+  // 语文专属状态：对话类型、树形对话、答卷关联、行内删除确认、侧栏
+  const [zhDialogType, setZhDialogType] = useState<ZhDialogType>(() =>
+    ZH_DIALOG_TYPES.some(item => item.key === zhMemory.current?.dialogType)
+      ? zhMemory.current!.dialogType! : "free",
+  );
+  const [zhTypesOpen, setZhTypesOpen] = useState(false);
+  const [zhTypesHidden, setZhTypesHidden] = useState(() => Boolean(zhMemory.current?.typesHidden));
+  const [treeMode, setTreeMode] = useState(() => Boolean(zhMemory.current?.treeMode));
+  const [treeExpanded, setTreeExpanded] = useState(true);
+  const [viewMessageId, setViewMessageId] = useState<string | null>(null);
+  const [zhUseAnswer, setZhUseAnswer] = useState(() => Boolean(zhMemory.current?.useAnswer));
+  const [zhAnswerYear, setZhAnswerYear] = useState<number | null>(() => zhMemory.current?.answerYear ?? null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [zhSearch, setZhSearch] = useState("");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const appliedPrefillRef = useRef(prefill);
+  const appliedTopicRef = useRef(zhTopicKey);
+
+  const effectiveZhType: ZhDialogType = (() => {
+    if (!isChinese) return "free";
+    const raw = active?.dialogType;
+    return raw && ZH_DIALOG_TYPES.some(item => item.key === raw) ? raw as ZhDialogType : zhDialogType;
+  })();
+  const greeting = isChinese
+    ? active?.kind === "topic"
+      ? `你好，我们一起来看「${active.topicSummary || "这一专题"}」。把你的问题或想法发给我吧。`
+      : ZH_GREETINGS[effectiveZhType]
+    : "你好，有什么想要问的吗？输入问题，或上传题目和解题过程。";
+  const quickPrompts = isChinese ? ZH_QUICK_PROMPTS[effectiveZhType] : [];
+
+  const answerDrafts = useLiveQuery(() => {
+    if (!isChinese) return [] as { year: number; draft: ExamDraft; answered: number }[];
+    return papers.map(paper => {
+      const draft = loadDraft(paper.year);
+      const answered = draft ? Object.values(draft.answers).filter(value => value.trim()).length : 0;
+      return { year: paper.year, draft, answered };
+    }).filter(item => item.draft && item.answered > 0);
+  }, [isChinese, active?.id], []);
+  const activeAnswer = answerDrafts.find(item => item.year === zhAnswerYear) || answerDrafts[0];
+  const answerContext = (() => {
+    const draft = activeAnswer?.draft;
+    if (!isChinese || !zhUseAnswer || !draft) return "";
+    const qs = paperQuestions(activeAnswer.year);
+    const lines = qs.filter(q => draft.answers[q.number]?.trim())
+      .slice(0, 24)
+      .map(q => `第${q.number}题（${q.section}，${questionPoints(q)}分）：${draft.answers[q.number].trim().slice(0, 160)}`);
+    return lines.length
+      ? `\n\n【我 ${activeAnswer.year} 年真题答卷的已作答内容】\n${lines.join("\n")}\n（模拟考试进行中不附参考答案，请结合作答给建议）`
+      : "";
+  })();
+
+  // 树形对话：按 parentId 形成分支路径，默认展示最后一条分支
+  const visibleMessages = useMemo<ThreadMessage[]>(() => {
+    if (!isChinese || !treeMode || !messages.length) return messages;
+    const childrenMap = new Map<string | null, ThreadMessage[]>();
+    for (const item of messages) {
+      const key = item.parentId || null;
+      childrenMap.set(key, [...(childrenMap.get(key) || []), item]);
+    }
+    let targetId: string | null = viewMessageId;
+    if (!targetId || !messages.some(item => item.id === targetId)) {
+      const leaves = messages.filter(item => !childrenMap.get(item.id)?.length);
+      targetId = (leaves[leaves.length - 1] || messages[messages.length - 1]).id;
+    }
+    const path: ThreadMessage[] = [];
+    let cursor: string | null = targetId;
+    const guard = new Set<string>();
+    while (cursor && !guard.has(cursor)) {
+      guard.add(cursor);
+      const node = messages.find(item => item.id === cursor);
+      if (!node) break;
+      path.unshift(node);
+      cursor = node.parentId || null;
+    }
+    return path;
+  }, [isChinese, treeMode, messages, viewMessageId]);
+  const branchPoints = useMemo(() => {
+    if (!isChinese || !treeMode) return 0;
+    const counts = new Map<string, number>();
+    for (const item of messages) {
+      const key = item.parentId || "root";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return [...counts.values()].filter(count => count > 1).length;
+  }, [isChinese, treeMode, messages]);
+  const forkTarget = treeMode && viewMessageId
+    ? messages.find(item => item.id === viewMessageId) || null
+    : null;
 
   const checking = useRef<Promise<AiServiceStatus | null> | null>(null);
   const refreshServiceStatus = () => {
@@ -327,13 +437,58 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     const timer = setInterval(recover, 30000);
     return () => clearInterval(timer);
   }, []);
+  const activeSubject = active?.subject;
+  const activeChannel = active?.channel;
   useEffect(() => {
-    if (active) {
-      setSubject(active.subject);
-      setChannel(active.channel);
-      setActiveId(active.id);
-    }
-  }, [active]);
+    if (activeSubject) setSubject(activeSubject);
+    if (activeChannel) setChannel(activeChannel);
+  }, [activeSubject, activeChannel]);
+  useEffect(() => {
+    if (!isChinese) return;
+    saveZhAiMemory({
+      activeId, text, channel, subject, dialogType: zhDialogType,
+      typesHidden: zhTypesHidden, treeMode, useAnswer: zhUseAnswer, answerYear: zhAnswerYear,
+    });
+  }, [isChinese, activeId, text, channel, subject, zhDialogType, zhTypesHidden, treeMode, zhUseAnswer, zhAnswerYear]);
+  useEffect(() => {
+    if (!zhTypesOpen) return;
+    const dismiss = (event: Event) => {
+      const node = event.target as Node;
+      if (!(node instanceof Element) || !node.closest(".zh-qwen-type-wrap")) setZhTypesOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setZhTypesOpen(false); };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [zhTypesOpen]);
+  useEffect(() => {
+    if (!pendingDeleteId) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setPendingDeleteId(null); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pendingDeleteId]);
+  useEffect(() => {
+    if (!isChinese || !prefill || appliedPrefillRef.current === prefill) return;
+    appliedPrefillRef.current = prefill;
+    setText(prefill);
+    inputRef.current?.focus();
+  }, [isChinese, prefill]);
+  useEffect(() => {
+    if (!isChinese || !zhTopicKey || appliedTopicRef.current === zhTopicKey) return;
+    appliedTopicRef.current = zhTopicKey;
+    const paper = papers.find(item => item.year === Number(zhTopicKey));
+    void (async () => {
+      const id = await newConversation("chinese", channel, {
+        kind: "topic", topicKey: zhTopicKey, topicSummary: paper ? `${paper.year} 年语文真题` : zhTopicKey,
+        dialogType: zhDialogType, treeMode,
+      });
+      setActiveId(id);
+    })();
+  }, [isChinese, zhTopicKey, channel, zhDialogType, treeMode]);
+
   const scrollToLatest = () => {
     const pane = messageScrollRef.current;
     if (pane) pane.scrollTop = pane.scrollHeight;
@@ -346,64 +501,24 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const loggedIn = isLoggedIn();
   const getReadiness = (status: AiServiceStatus | null) => {
     if (serviceError)
-      return {
-        ready: false,
-        tone: "rose",
-        title: "AI 服务未连接",
-        detail: serviceError,
-      };
+      return { ready: false, tone: "rose", title: "AI 服务未连接", detail: serviceError };
     if (!status)
-      return {
-        ready: false,
-        tone: "slate",
-        title: "正在检查服务",
-        detail: "确认本站 AI 接口状态…",
-      };
+      return { ready: false, tone: "slate", title: "正在检查服务", detail: "确认本站 AI 接口状态…" };
     if (channel === "official") {
       if (!loggedIn)
-        return {
-          ready: false,
-          tone: "amber",
-          title: "官方 API 需要登录",
-          detail: "登录云存档账号后即可使用后台模型。",
-        };
+        return { ready: false, tone: "amber", title: "官方 API 需要登录", detail: "登录云存档账号后即可使用后台模型。" };
       if (!status.officialAvailable)
-        return {
-          ready: false,
-          tone: "amber",
-          title: "官方 API 尚未配置",
-          detail: "请联系管理员在后台配置模型服务商。",
-        };
-      return {
-        ready: true,
-        tone: "emerald",
-        title: "官方 API 已配置",
-        detail: `${status.officialProviders} 个后台接口；发送时检测实时可用性。`,
-      };
+        return { ready: false, tone: "amber", title: "官方 API 尚未配置", detail: "请联系管理员在后台配置模型服务商。" };
+      return { ready: true, tone: "emerald", title: "官方 API 已配置", detail: `${status.officialProviders} 个后台接口；发送时检测实时可用性。` };
     }
     if (!status.userGatewayAvailable)
-      return {
-        ready: false,
-        tone: "amber",
-        title: "个人 API 中转不可用",
-        detail: "本站服务尚未启用个人 API 中转。",
-      };
+      return { ready: false, tone: "amber", title: "个人 API 中转不可用", detail: "本站服务尚未启用个人 API 中转。" };
     if (!userConfigured)
-      return {
-        ready: false,
-        tone: "amber",
-        title: "个人 API 尚未配置",
-        detail: "填写接口地址、模型和 API Key 后即可发送。",
-      };
-    return {
-      ready: true,
-      tone: "emerald",
-      title: "个人 API 已就绪",
-      detail: "请求通过本站安全中转，不受浏览器跨域限制。",
-    };
+      return { ready: false, tone: "amber", title: "个人 API 尚未配置", detail: "填写接口地址、模型和 API Key 后即可发送。" };
+    return { ready: true, tone: "emerald", title: "个人 API 已就绪", detail: "请求通过本站安全中转，不受浏览器跨域限制。" };
   };
   const readiness = getReadiness(serviceStatus);
-
+  const readinessLabel = isChinese && !readiness.ready ? `服务未就绪 · ${readiness.title}` : readiness.title;
   const statusTone =
     readiness.tone === "emerald"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -413,14 +528,43 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
           ? "border-amber-200 bg-amber-50 text-amber-700"
           : "border-slate-200 bg-slate-50 text-slate-600";
 
+  const chooseZhDialogType = (value: ZhDialogType) => {
+    setZhDialogType(value);
+    saveZhAiMemory({ dialogType: value });
+    setZhTypesOpen(false);
+    void (async () => {
+      const id = await newConversation("chinese", channel, {
+        title: `${zhDialogTypeLabel(value)} · 新对话`,
+        dialogType: value,
+        treeMode,
+      });
+      setActiveId(id);
+      setText("");
+      setImages([]);
+      setViewMessageId(null);
+    })();
+  };
+
   const create = async () => {
     if (sending) return;
     setError("");
+    if (isChinese) {
+      setActiveId(await newConversation("chinese", channel, {
+        title: `${zhDialogTypeLabel(zhDialogType)} · 新对话`,
+        dialogType: zhDialogType,
+        treeMode,
+      }));
+      setText("");
+      setImages([]);
+      setViewMessageId(null);
+      setPendingDeleteId(null);
+      inputRef.current?.focus();
+      return;
+    }
     if (settingsOpen) {
       setActiveId(await newConversation(subject, channel));
       return;
     }
-    if ((text.trim() || images.length) && !confirm("清空当前草稿并新建对话？")) return;
     setActiveId("");
     setText("");
     setImages([]);
@@ -428,21 +572,31 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     inputRef.current?.focus();
   };
   const remove = async (id: string) => {
-    if (sending || !confirm("确认删除这段对话及图片？")) return;
+    if (sending) return;
     await db.transaction("rw", db.aiConversations, db.aiMessages, async () => {
       await db.aiMessages.where("conversationId").equals(id).delete();
       await db.aiConversations.delete(id);
     });
     if (activeId === id) setActiveId("");
+    setPendingDeleteId(null);
+  };
+  const renderDeleteControl = (id: string, title?: string) => {
+    if (pendingDeleteId === id) return (
+      <span role="group" aria-label="删除确认" className="zh-ai-delete-confirm">
+        <button type="button" aria-label="确认删除对话" onClick={() => void remove(id)}>确认删除对话</button>
+        <button type="button" aria-label="取消删除对话" onClick={() => setPendingDeleteId(null)}>取消删除对话</button>
+      </span>
+    );
+    return (
+      <button type="button" aria-label="删除对话" title={title ? `删除对话：${title}` : "删除对话"}
+        onClick={() => setPendingDeleteId(id)} className="zh-ai-delete-btn">删除对话</button>
+    );
   };
   const updateConversation = async (
     patch: Partial<Pick<AiConversation, "subject" | "channel">>,
   ) => {
     if (!active) return;
-    await db.aiConversations.update(active.id, {
-      ...patch,
-      updatedAt: Date.now(),
-    });
+    await db.aiConversations.update(active.id, { ...patch, updatedAt: Date.now() });
   };
   const changeChannel = (value: AiChannel) => {
     setChannel(value);
@@ -457,10 +611,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     const next: string[] = [];
     if (files.length > available) setError("每次最多添加 3 张图片。");
     for (const file of Array.from(files).slice(0, available)) {
-      if (
-        !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-        file.size > 5 * 1024 * 1024
-      ) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
         setError("请选择不超过 5 MB 的 JPG、PNG 或 WebP 图片。");
         continue;
       }
@@ -475,13 +626,15 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   };
   const sendCore = async () => {
     if (sending || (!text.trim() && !images.length)) return;
+    if (isChinese && !readiness.ready) return;
     setSending(true);
     setError("");
     const status = serviceStatus ?? (await checking.current);
-    const simulated = !getReadiness(status).ready;
+    const simulated = !isChinese && !getReadiness(status).ready;
     let conversationId = active?.id;
     if (!conversationId)
-      conversationId = await newConversation(subject, channel);
+      conversationId = await newConversation(subject, channel,
+        isChinese ? { title: `${zhDialogTypeLabel(effectiveZhType)} · 新对话`, dialogType: effectiveZhType, treeMode } : undefined);
     const now = Date.now();
     const userMessage: ThreadMessage = {
       simulated,
@@ -492,6 +645,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       images,
       status: "complete",
       createdAt: now,
+      ...(isChinese && treeMode && viewMessageId ? { parentId: viewMessageId } : {}),
     };
     const assistant: ThreadMessage = {
       simulated,
@@ -501,22 +655,25 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       text: "",
       status: "pending",
       createdAt: now + 1,
+      ...(isChinese && treeMode ? { parentId: userMessage.id } : {}),
     };
     await db.transaction("rw", db.aiMessages, db.aiConversations, async () => {
       await db.aiMessages.bulkAdd([userMessage, assistant]);
       await db.aiConversations.update(conversationId, {
         title:
-          active?.title && active.title !== "新对话"
+          active?.title && active.title !== "新对话" && !/ · 新对话$/.test(active.title)
             ? active.title
             : (userMessage.text || "图片题目").slice(0, 28),
         subject,
         channel,
+        ...(isChinese ? { dialogType: effectiveZhType, treeMode } : {}),
         updatedAt: now,
       });
     });
     setActiveId(conversationId);
     setText("");
     setImages([]);
+    setViewMessageId(null);
     const controller = new AbortController();
     requestRef.current = controller;
     try {
@@ -525,8 +682,10 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         await previewDelay(controller.signal);
         response = previewReply(userMessage, mode, messages.some((item) => item.simulated));
       } else {
-        // Keep the mode instruction out of the saved question and demo turns out of real requests.
-        const prompt = { ...userMessage, text: modes[mode] + "\n" + userMessage.text };
+        const instruction = isChinese
+          ? zhDialogTypePrompt(effectiveZhType) + answerContext
+          : modes[mode];
+        const prompt = { ...userMessage, text: instruction + "\n" + userMessage.text };
         response = await askAiTeacher(
           channel,
           subject,
@@ -534,24 +693,15 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
           controller.signal,
         );
       }
-      await db.aiMessages.update(assistant.id, {
-        text: response,
-        status: "complete",
-      });
+      await db.aiMessages.update(assistant.id, { text: response, status: "complete" });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "AI 请求失败";
-      await db.aiMessages.update(assistant.id, {
-        text: message,
-        status: "error",
-      });
+      await db.aiMessages.update(assistant.id, { text: message, status: "error" });
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
-      await db.aiConversations.update(conversationId, {
-        updatedAt: Date.now(),
-      });
+      await db.aiConversations.update(conversationId, { updatedAt: Date.now() });
     }
   };
-
   const send = async () => {
     if (sending) return;
     try {
@@ -562,11 +712,28 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       setSending(false);
     }
   };
+  const forkFrom = (id: string) => {
+    setViewMessageId(id);
+    setTreeMode(true);
+    saveZhAiMemory({ treeMode: true });
+  };
+  const renderTreeNode = (parentId: string | null, depth: number): React.ReactNode => {
+    const children = messages.filter(item => (item.parentId || null) === parentId);
+    return children.map(item => (
+      <div key={item.id} className="zh-ai-tree-node" style={{ marginLeft: depth * 14 }}>
+        <button type="button" onClick={() => setViewMessageId(item.id)}
+          aria-current={visibleMessages.at(-1)?.id === item.id ? "true" : undefined}>
+          <span className="zh-ai-tree-role">{item.role === "user" ? "问" : "答"}</span>
+          <span className="zh-ai-tree-text">{item.text.replace(/\s+/g, " ").slice(0, 40) || "（图片）"}</span>
+        </button>
+        {renderTreeNode(item.id, depth + 1)}
+      </div>
+    ));
+  };
+
   const conversationControls = (
     <>
-      <Button disabled={sending} className="shrink-0" onClick={create}>
-        + 新建对话
-      </Button>
+      <Button disabled={sending} className="shrink-0" onClick={create}> + 新建对话</Button>
       <select
         aria-label="切换会话"
         className="min-h-11 min-w-0 flex-1 rounded-lg border p-2 text-base sm:text-sm"
@@ -575,98 +742,45 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       >
         <option value="">选择会话</option>
         {conversations.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.title}
-          </option>
+          <option key={item.id} value={item.id}>{item.title}</option>
         ))}
       </select>
     </>
   );
   const tutoringControls = (
     <>
-      {!scope && <SegmentedControl
-        value={subject}
-        options={SUBJECTS}
-        onChange={(value) => {
-          setSubject(value);
-          updateConversation({ subject: value });
-        }}
-      />}
-      <SegmentedControl
-        value={channel}
-        options={CHANNELS}
-        onChange={changeChannel}
-      />
+      {!scope && <SegmentedControl value={subject} options={SUBJECTS} onChange={(value) => {
+        setSubject(value);
+        updateConversation({ subject: value });
+      }} />}
+      <SegmentedControl value={channel} options={CHANNELS} onChange={changeChannel} />
     </>
   );
   const serviceActions = (
     <>
-      {channel === "official" && !loggedIn && (
-        <Link to="/login" className="font-semibold underline">
-          立即登录
-        </Link>
-      )}
-      {channel === "user" && !userConfigured && (
-        <Link to="/settings#ai" className="font-semibold underline">
-          前往配置
-        </Link>
-      )}
-      {serviceError && (
-        <button
-          onClick={refreshServiceStatus}
-          className="font-semibold underline"
-        >
-          重新检查
-        </button>
-      )}
+      {channel === "official" && !loggedIn && <Link to="/login" className="font-semibold underline">立即登录</Link>}
+      {channel === "user" && !userConfigured && <Link to="/settings#ai" className="font-semibold underline">前往配置</Link>}
+      {serviceError && <button onClick={refreshServiceStatus} className="font-semibold underline">重新检查</button>}
     </>
   );
   const attachments = images.length > 0 && (
-    <div
-      className={`ai-composer-attachments flex gap-2 ${shortViewport ? "mb-2 overflow-x-auto pb-1 pt-2" : "mb-3 flex-wrap"}`}
-    >
+    <div className={`ai-composer-attachments flex gap-2 ${shortViewport ? "mb-2 overflow-x-auto pb-1 pt-2" : "mb-3 flex-wrap"}`}>
       {images.map((image, index) => (
         <div key={index} className="relative shrink-0">
-          <img
-            src={image}
-            alt="待发送附件"
-            className={`${shortViewport ? "h-10 w-14" : "h-20 w-24"} rounded-lg border border-slate-200 object-cover`}
-          />
-          <button
-            aria-label={`移除待发送附件 ${index + 1}`}
-            onClick={() =>
-              setImages((items) =>
-                items.filter((_, i) => i !== index),
-              )
-            }
-            className="absolute -right-1 -top-1 grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-sm text-white"
-          >
-            ×
-          </button>
+          <img src={image} alt="待发送附件" className={`${shortViewport ? "h-10 w-14" : "h-20 w-24"} rounded-lg border border-slate-200 object-cover`} />
+          <button aria-label={`移除待发送附件 ${index + 1}`}
+            onClick={() => setImages((items) => items.filter((_, i) => i !== index))}
+            className="absolute -right-1 -top-1 grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-sm text-white">×</button>
         </div>
       ))}
     </div>
   );
   const imagePicker = (
-    <input
-      ref={fileRef}
-      type="file"
-      accept="image/jpeg,image/png,image/webp"
-      multiple
-      className="hidden"
-      onChange={(event) => {
-        void addImages(event.currentTarget.files);
-        event.currentTarget.value = "";
-      }}
-    />
+    <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden"
+      onChange={(event) => { void addImages(event.currentTarget.files); event.currentTarget.value = ""; }} />
   );
   const onQuestionKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing &&
-      event.nativeEvent.keyCode !== 229
-    ) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
       event.preventDefault();
       send();
     }
@@ -678,21 +792,46 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     inputRef.current?.focus();
   };
 
+  const treeToggle = isChinese ? (
+    <button className="ai-pill" data-testid="ai-tree-toggle" aria-pressed={treeMode} onClick={() => {
+      const next = !treeMode;
+      setTreeMode(next);
+      saveZhAiMemory({ treeMode: next });
+    }}>树形对话</button>
+  ) : null;
+
   const tools = (
     <div className="ai-scene-tools">
-      <button className="ai-pill" onClick={create} disabled={sending}>
+      <button className="ai-pill zh-qwen-new" onClick={create} disabled={sending}>
         <Glyph name="plus" />新对话
       </button>
-      <button
-        className="ai-history"
-        onClick={() => setHistoryOpen(true)}
-        aria-haspopup="dialog"
-        disabled={sending}
-      >
+      <button className="ai-history" onClick={() => setHistoryOpen(true)}
+        aria-haspopup="dialog" disabled={sending}>
         <Glyph name="history" />历史记录
       </button>
+      {treeToggle}
     </div>
   );
+
+  const zhTypeControl = isChinese && !zhTypesHidden ? (
+    <div className="zh-qwen-type-wrap">
+      <button type="button" data-testid="ai-types-toggle" aria-expanded={zhTypesOpen}
+        className="zh-qwen-type-pill" onClick={() => setZhTypesOpen(value => !value)}>
+        对话类型：{zhDialogTypeLabel(effectiveZhType)} ⌄
+      </button>
+      {zhTypesOpen && <div className="zh-qwen-type-menu" role="group" aria-label="选择对话类型">
+        {ZH_DIALOG_TYPES.map(type => (
+          <button key={type.key} type="button" aria-label={type.label} title={type.hint}
+            aria-pressed={effectiveZhType === type.key}
+            onClick={() => chooseZhDialogType(type.key)}
+            className={`zh-qwen-type-option ${effectiveZhType === type.key ? "active" : ""}`}>
+            <span>{type.label}</span>
+            <span aria-hidden="true" className="zh-qwen-type-hint">{type.hint}</span>
+          </button>
+        ))}
+      </div>}
+    </div>
+  ) : null;
 
   const composer = (
     <div data-testid="ai-composer" className="ai-composer ai-start-box">
@@ -700,7 +839,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       <textarea
         ref={inputRef}
         aria-label="给 AI 老师的问题"
-        placeholder={showWelcome ? "输入问题，或粘贴一张题目截图…" : "继续提问…"}
+        placeholder={isChinese ? "向语文 AI 老师提问…" : showWelcome ? "输入问题，或粘贴一张题目截图…" : "继续提问…"}
         rows={shortViewport ? 1 : 2}
         value={text}
         maxLength={questionLimit}
@@ -725,32 +864,17 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
           <Glyph name="plus" />
         </button>
         {imagePicker}
-        <button
-          onClick={() => fileRef.current?.click()}
-          disabled={sending}
-          aria-label="上传题目图片"
-          title="上传题目图片"
-        >
-          <Glyph name="picture" />
-        </button>
-        <ModePicker value={mode} onChange={setMode} />
+        <button onClick={() => fileRef.current?.click()} disabled={sending}
+          aria-label="上传题目图片" title="上传题目图片"><Glyph name="picture" /></button>
+        {isChinese ? zhTypeControl : <ModePicker value={mode} onChange={setMode} />}
+        <span className="min-w-2 flex-1" />
         {sending ? (
-          <button
-            className="ai-submit"
-            aria-label="停止"
-            title="停止"
-            onClick={() => requestRef.current?.abort()}
-          >
+          <button className="ai-submit" aria-label="停止" title="停止" onClick={() => requestRef.current?.abort()}>
             <span className="ai-stop" />
           </button>
         ) : (
-          <button
-            className="ai-submit"
-            aria-label="发送"
-            title="发送"
-            onClick={send}
-            disabled={!text.trim() && !images.length}
-          >
+          <button className="ai-submit" aria-label="发送" title="发送" onClick={send}
+            disabled={(isChinese && !readiness.ready) || (!text.trim() && !images.length)}>
             <Glyph name="up" />
           </button>
         )}
@@ -765,18 +889,32 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         <div className="ai-start">
           <Spark />
           <h2>今天想弄懂什么？</h2>
+          {isChinese && <p data-testid="ai-greeting" className="zh-qwen-welcome-greeting">{greeting}</p>}
           {composer}
+          {isChinese && !readiness.ready && (
+            <div className={`ai-service-status zh-qwen-status mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-xs ${statusTone}`} role="status">
+              <span className="font-semibold">● {readinessLabel}</span>
+              <span className="opacity-80">{readiness.detail}</span>
+              {serviceActions}
+            </div>
+          )}
           {error && <p className="ai-start-error" role="alert">{error}</p>}
           <div className="ai-shortcuts">
-            <button className="ai-pill" onClick={() => fileRef.current?.click()} disabled={sending}>
-              <Glyph name="camera" />拍题解答
-            </button>
-            <button className="ai-pill" onClick={() => fillPrompt(starters.explain)}>
-              <Glyph name="book" />讲知识点
-            </button>
-            <button className="ai-pill" onClick={() => fillPrompt(starters.review)}>
-              <Glyph name="wrong" />分析错题
-            </button>
+            {isChinese ? quickPrompts.map(prompt => (
+              <button key={prompt} className="ai-pill" onClick={() => setText(prompt)}>{prompt}</button>
+            )) : (
+              <>
+                <button className="ai-pill" onClick={() => fileRef.current?.click()} disabled={sending}>
+                  <Glyph name="camera" />拍题解答
+                </button>
+                <button className="ai-pill" onClick={() => fillPrompt(starters.explain)}>
+                  <Glyph name="book" />讲知识点
+                </button>
+                <button className="ai-pill" onClick={() => fillPrompt(starters.review)}>
+                  <Glyph name="wrong" />分析错题
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -786,30 +924,26 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const renderChat = () => (
     <section className="ai-teacher-page ai-thread" aria-label="AI 老师辅导">
       {tools}
-      <div
-        ref={messageScrollRef}
-        data-testid="ai-message-scroll"
-        className="ai-message-scroll"
-        role="log"
-        aria-label="对话内容"
-      >
+      <div ref={messageScrollRef} data-testid="ai-message-scroll" className="ai-message-scroll" role="log" aria-label="对话内容">
         <div className="ai-thread-body">
-          {messages.map((message) => (
+          {isChinese && treeMode && messages.length > 0 && (
+            <section className="zh-ai-tree-panel" data-testid="ai-tree-panel">
+              <div className="zh-ai-tree-head">
+                <span>对话树 · {messages.length} 条消息 · {branchPoints} 处分叉</span>
+                <button type="button" onClick={() => setTreeExpanded(value => !value)}>{treeExpanded ? "收起树" : "展开树"}</button>
+              </div>
+              {treeExpanded && <div className="zh-ai-tree-body">{renderTreeNode(null, 0)}</div>}
+            </section>
+          )}
+          {visibleMessages.map((message) => (
             <div key={message.id} className={message.role === "user" ? "ai-question" : "ai-reply"}>
               {message.role === "assistant" && <span className="ai-avatar"><Spark /></span>}
               <div className="ai-turn" data-status={message.status}>
-                {message.role === "assistant" && message.simulated && (
-                  <span className="ai-preview-label">模拟回复</span>
-                )}
+                {message.role === "assistant" && message.simulated && <span className="ai-preview-label">模拟回复</span>}
                 {message.images?.length ? (
                   <div className="ai-turn-images">
                     {message.images.map((image, index) => (
-                      <img
-                        key={index}
-                        src={image}
-                        alt={`题目附件 ${index + 1}`}
-                        onLoad={scrollToLatest}
-                      />
+                      <img key={index} src={image} alt={`题目附件 ${index + 1}`} onLoad={scrollToLatest} />
                     ))}
                   </div>
                 ) : null}
@@ -817,19 +951,105 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
                   ? <span className="ai-typing" role="status" aria-label="正在回复"><i /><i /><i /></span>
                   : message.text}
               </div>
+              {isChinese && treeMode && (
+                <div className="mt-1 flex justify-end">
+                  <button type="button" className="zh-ai-fork-msg" onClick={() => forkFrom(message.id)}>⑂ 从此分叉</button>
+                </div>
+              )}
             </div>
           ))}
         </div>
       </div>
       <div className="ai-thread-footer">
+        {isChinese && treeMode && forkTarget && (
+          <div className="zh-ai-fork-bar" data-testid="ai-fork-bar">
+            <span>当前分支停在「{forkTarget.text.replace(/\s+/g, " ").trim().slice(0, 28) || "这条消息"}」，发送后从这里分出新支线</span>
+            {viewMessageId && <button type="button" onClick={() => setViewMessageId(null)}>回到最新</button>}
+          </div>
+        )}
         {error && <p className="ai-start-error" role="alert">{error}</p>}
         {composer}
       </div>
     </section>
   );
+
+  const zhHistory = conversations.filter(item => !zhSearch ||
+    item.title.includes(zhSearch) || (item.dialogType && zhDialogTypeLabel(item.dialogType).includes(zhSearch)));
+  const matchesZh = (item: AiConversation) => !zhSearch || item.title.includes(zhSearch) ||
+    (item.dialogType && zhDialogTypeLabel(item.dialogType).includes(zhSearch));
+
+  const zhSidebar = isChinese ? (
+    sidebarCollapsed ? (
+      <div className="zh-ai-rail">
+        <button type="button" className="zh-ai-rail-btn" aria-label="展开侧边栏" title="展开侧边栏" onClick={() => setSidebarCollapsed(false)}>»</button>
+        <button type="button" className="zh-ai-rail-btn" aria-label="新建对话" title="新建对话" onClick={() => void create()}>＋</button>
+      </div>
+    ) : (
+      <aside className="zh-ai-side">
+        <div className="zh-qwen-side-head">
+          <span className="zh-qwen-brand">语文 AI 老师</span>
+          <button type="button" className="zh-qwen-icon" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setSidebarCollapsed(true)}>«</button>
+        </div>
+        <div className="zh-qwen-side-top">
+          <input aria-label="搜索历史对话" value={zhSearch} onChange={(event) => setZhSearch(event.target.value)} placeholder="搜索对话…" className="zh-ai-search" />
+        </div>
+        {!zhTypesHidden ? <div className="zh-qwen-fold">
+          <div className="zh-qwen-fold-head">
+            <span className="zh-qwen-fold-tip">对话类型 · {zhDialogTypeLabel(effectiveZhType)}</span>
+            <button type="button" aria-label="隐藏对话类型" title="隐藏对话类型" onClick={() => { setZhTypesHidden(true); setZhTypesOpen(false); }}>隐藏</button>
+          </div>
+        </div> : <button type="button" className="zh-qwen-restore-types" onClick={() => { setZhTypesHidden(false); setZhTypesOpen(true); }}>显示对话类型</button>}
+        {answerDrafts.length > 0 && <details className="zh-qwen-fold zh-qwen-answer">
+          <summary>关联我的答卷</summary>
+          <div className="zh-ai-answer-box">
+            <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-[#245476]">
+              <input type="checkbox" checked={zhUseAnswer} onChange={event => {
+                setZhUseAnswer(event.target.checked);
+                saveZhAiMemory({ useAnswer: event.target.checked });
+              }} />
+              直接读取我的答卷
+            </label>
+            {zhUseAnswer && <>
+              <select aria-label="选择带入的答卷年份" value={activeAnswer?.year ?? ""}
+                onChange={event => {
+                  const year = Number(event.target.value);
+                  setZhAnswerYear(year);
+                  saveZhAiMemory({ answerYear: year });
+                }} className="zh-ai-answer-select">
+                {answerDrafts.map(item => <option key={item.year} value={item.year}>{item.year} 年真题 · 已答 {item.answered} 题</option>)}
+              </select>
+              <p className="mt-1 text-[11px] leading-4 text-[#506078]">提问时自动附带这份答卷的作答内容，模拟考试进行中不附参考答案。</p>
+            </>}
+          </div>
+        </details>}
+        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <div className="zh-ai-group-label">最近对话</div>
+          {active && matchesZh(active) && <div className={`zh-ai-item ${active.id === activeId ? "active" : ""}`}>
+            <button type="button" onClick={() => setActiveId(active.id)} className="zh-ai-item-title">{active.title}</button>
+            {renderDeleteControl(active.id, active.title)}
+          </div>}
+          {zhHistory.filter(item => item.id !== active?.id).map(item => (
+            <div key={item.id} className="zh-ai-item">
+              <button type="button" onClick={() => setActiveId(item.id)} className="zh-ai-item-title">{item.title}</button>
+              {renderDeleteControl(item.id, item.title)}
+            </div>
+          ))}
+          {!zhHistory.length && <p className="zh-ai-empty">还没有历史对话</p>}
+        </div>
+        <div className="zh-qwen-side-foot">对话保存在本机，登录后自动云同步</div>
+      </aside>
+    )
+  ) : null;
+
   return (
-    <>
-      <div className="ai-welcome" data-compact={shortViewport}>
+    <div className={`ai-welcome ${isChinese ? "zh-ai-scope" : ""}`} data-compact={shortViewport}>
+      {zhSidebar}
+      <div className="ai-welcome-main">
+        {!isChinese && !shortViewport && (
+          <div className="ai-conversation-switcher flex shrink-0 gap-2 border-b bg-white px-3 py-2 xl:hidden">
+            {conversationControls}
+          </div>
+        )}
         {showWelcome ? renderWelcome() : renderChat()}
       </div>
       {historyOpen && (
@@ -840,66 +1060,56 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
           <ul className="divide-y divide-slate-100">
             {conversations.map((item) => (
               <li key={item.id} className="flex items-center gap-3">
-                <button
-                  className="min-w-0 flex-1 rounded-lg px-2 py-3 text-left hover:bg-slate-50"
-                  onClick={() => {
-                    setActiveId(item.id);
-                    setError("");
-                    setHistoryOpen(false);
-                  }}
-                >
+                <button className="min-w-0 flex-1 rounded-lg px-2 py-3 text-left hover:bg-slate-50" onClick={() => {
+                  setActiveId(item.id);
+                  setError("");
+                  setHistoryOpen(false);
+                }}>
                   <span className="block truncate font-medium">{item.title}</span>
-                  <time className="text-xs text-slate-500">
-                    {new Date(item.updatedAt).toLocaleString("zh-CN")}
-                  </time>
+                  <time className="text-xs text-slate-500">{new Date(item.updatedAt).toLocaleString("zh-CN")}</time>
                 </button>
-                <button
-                  className="p-2 text-sm text-slate-500 hover:text-rose-700"
-                  aria-label={`删除对话：${item.title}`}
-                  onClick={() => remove(item.id)}
-                >
-                  删除
-                </button>
+                {renderDeleteControl(item.id, item.title)}
               </li>
             ))}
           </ul>
         </Dialog>
       )}
       {settingsOpen && (
-        <Dialog
-          title="辅导设置"
-          description="选择会话、学科和服务方式。"
-          onClose={() => setSettingsOpen(false)}
-          footer={<Button onClick={() => setSettingsOpen(false)}>完成</Button>}
-        >
+        <Dialog title="辅导设置" description="选择会话、学科和服务方式。" onClose={() => setSettingsOpen(false)}
+          footer={<Button onClick={() => setSettingsOpen(false)}>完成</Button>}>
           <div data-testid="ai-settings-dialog" className="space-y-5">
             <section>
               <h2 className="mb-2 text-sm font-semibold">会话</h2>
-              <div className="flex min-w-0 flex-wrap gap-2">
-                {conversationControls}
-              </div>
+              <div className="flex min-w-0 flex-wrap gap-2">{conversationControls}</div>
             </section>
             <section>
               <h2 className="mb-2 text-sm font-semibold">学科与服务方式</h2>
-              <div className="flex min-w-0 flex-wrap gap-2">
-                {tutoringControls}
-              </div>
+              <div className="flex min-w-0 flex-wrap gap-2">{tutoringControls}</div>
             </section>
-            <section
-              className={`rounded-xl border p-3 text-xs leading-6 ${statusTone}`}
-            >
-              <p className="font-semibold">{readiness.title}</p>
+            {isChinese && <section>
+              <h2 className="mb-2 text-sm font-semibold">对话类型</h2>
+              <select aria-label="选择对话类型" value={zhDialogType}
+                onChange={event => chooseZhDialogType(event.target.value as ZhDialogType)}
+                className="min-h-11 w-full rounded-lg border p-2 text-sm">
+                {ZH_DIALOG_TYPES.map(type => <option key={type.key} value={type.key}>{type.label} · {type.hint}</option>)}
+              </select>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {zhTypesHidden
+                  ? <button type="button" className="zh-qwen-restore-types" onClick={() => { setZhTypesHidden(false); setZhTypesOpen(true); }}>显示对话类型</button>
+                  : <button type="button" aria-label="隐藏对话类型" title="隐藏对话类型" className="zh-qwen-restore-types" onClick={() => { setZhTypesHidden(true); setZhTypesOpen(false); }}>隐藏对话类型</button>}
+              </div>
+            </section>}
+            <section className={`rounded-xl border p-3 text-xs leading-6 ${statusTone}`}>
+              <p className="font-semibold">{readinessLabel}</p>
               <p>{readiness.detail}</p>
               <div className="mt-1 flex flex-wrap gap-3">
                 {serviceActions}
-                <Link to="/settings#ai" className="font-semibold underline">
-                  API 设置
-                </Link>
+                <Link to="/settings#ai" className="font-semibold underline">API 设置</Link>
               </div>
             </section>
           </div>
         </Dialog>
       )}
-    </>
+    </div>
   );
 }
