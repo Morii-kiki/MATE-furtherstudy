@@ -118,6 +118,7 @@ function UnitPanel({ subject }: { subject: keyof typeof units }) {
         <Link to={'/lessons?subject='+subject}>跟着学 →</Link>
         {subject==='math' && <Link to={'/vocabulary?subject=math'}>公式 →</Link>}
         <Link to={'/practice?subject='+subject}>专项练习 →</Link>
+        {subject==='chinese' && <Link to="/vocabulary?subject=chinese">文言字词 →</Link>}
       </div>
     </Dialog>}
     {active && <StudyQuestion key={active.state.step.id + active.state.mode + active.state.stage}

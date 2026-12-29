@@ -85,7 +85,7 @@ const SECTIONS: Record<string, [string, string][]> = {
 export default function Layout({ children, navigationType: suppliedNavigationType }: { children: React.ReactNode; navigationType?: ReturnType<typeof useNavigationType> }) {
   const loc = useLocation()
   const course = routeCourse(loc.pathname, loc.search)
-  const tabs = course === 'chinese' ? TABS.filter(([path]) => path !== '/vocabulary') : TABS
+  const tabs = TABS
   const current = course ? studyUrl(course) : loc.pathname === '/study' ? '/' : loc.pathname
   const item = NAV.find(([,to]) => to === current)
   const [title, caption] = course ? [labels[course], captions[course]] : item ? [item[3],item[4]] : PAGES[current] || ['学习中心','STUDY CENTER']
@@ -333,7 +333,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
         {loc.pathname === '/wrongbook' && <button type="button" className="academy-back-link" aria-label="返回上一页" title="返回上一页" onClick={goBack}><span aria-hidden="true">←</span>返回</button>}
         <div className="academy-title"><span>{caption}</span><h1>{course ? <Link to={studyUrl(course)} data-current={titleUnderlined ? 'true' : undefined} aria-current={titleUnderlined ? 'page' : undefined}>{title}</Link> : title}</h1></div>
         {course ? <nav aria-label="学科功能" className="academy-tabs">{tabs.map(([path,icon,label])=>
-          <Link key={path} to={path+'?subject='+course} aria-current={!titleUnderlined && onTab===path ? 'page' : undefined}><NavIcon name={path==='/vocabulary' && course==='math' ? 'function' : icon}/>{path==='/vocabulary' && course==='math' ? '公式' : label}</Link>)}</nav> :
+          <Link key={path} to={path+'?subject='+course} aria-current={!titleUnderlined && onTab===path ? 'page' : undefined}><NavIcon name={path==='/vocabulary' && course==='math' ? 'function' : icon}/>{path==='/vocabulary' && course==='math' ? '公式' : path==='/vocabulary' && course==='chinese' ? '文言字词' : label}</Link>)}</nav> :
           SECTIONS[current] && <nav aria-label="页面分区" className="academy-tabs">{SECTIONS[current].map(([id,label],idx)=>
             <Link key={id} to={current+(id?'#'+id:'')} aria-current={(loc.hash ? loc.hash==='#'+id : idx===0) ? 'location' : undefined}>{label}</Link>)}</nav>}
         <div className="academy-tools">

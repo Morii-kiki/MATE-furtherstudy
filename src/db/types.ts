@@ -152,6 +152,12 @@ export interface AiConversation {
   channel: AiChannel
   createdAt: number
   updatedAt: number
+  /** 语文模式：自由对话 / 专题对话；其它学科留空保持原行为 */
+  kind?: 'free' | 'topic'
+  /** 语文模式：专题对话对应的题目标识，用于同题复用会话 */
+  topicKey?: string
+  /** 语文模式：题目摘要，便于侧边栏搜索 */
+  topicSummary?: string
 }
 
 export interface AiMessage {

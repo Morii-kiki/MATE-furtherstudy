@@ -23,6 +23,7 @@ import {
 import { isLoggedIn } from "../utils/sync";
 import { useAdaptiveViewport } from "../utils/adaptiveViewportContext";
 import "./aiWelcome.css";
+import { accountStorageKey } from "../db/account";
 
 const modes = {
   引导模式: "请用引导式教学，先给提示并提一个问题，暂不公布完整答案。",
@@ -257,7 +258,23 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     [],
   );
   const conversations = scope ? saved.filter((item) => item.subject === scope) : saved;
-  const [activeId, setActiveId] = useState("");
+  const { search } = useLocation();
+  const isChinese = scope === "chinese";
+  const params = new URLSearchParams(search);
+  const initialTopic = isChinese ? params.get("topic") || "" : "";
+  const prefill = isChinese ? params.get("q") || "" : "";
+  const [topicKey, setTopicKey] = useState(initialTopic);
+  const [historySearch, setHistorySearch] = useState("");
+  const historyRows = isChinese ? conversations.filter((item) =>
+    [item.title, item.topicSummary, item.kind === "topic" ? "专题对话" : "自由对话"]
+      .join(" ").toLowerCase().includes(historySearch.trim().toLowerCase())
+  ) : conversations;
+  const memoryKey = accountStorageKey("mate-zh-ai-review");
+  const [memory] = useState<{ id?: string; text?: string; scroll?: number }>(() => {
+    if (!isChinese || initialTopic || prefill) return {};
+    try { return JSON.parse(sessionStorage.getItem(memoryKey) || "{}") || {}; } catch { return {}; }
+  });
+  const [activeId, setActiveId] = useState(memory.id || "");
   const active = conversations.find((item) => item.id === activeId);
   const queriedMessages = useLiveQuery(
     (): Promise<AiMessage[]> =>
@@ -277,7 +294,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const [channel, setChannel] = useState<AiChannel>(() =>
     getPreferredAiChannel(),
   );
-  const [text, setText] = useState("");
+  const [text, setText] = useState(prefill || memory.text || "");
   const [images, setImages] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -332,9 +349,47 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       setActiveId(active.id);
     }
   }, [active]);
+  const restored = useRef(false);
+  const pendingScroll = useRef(memory.scroll);
+  useEffect(() => {
+    if (!isChinese) return;
+    if (initialTopic && !restored.current) {
+      const previous = conversations.find((item) => item.topicKey === initialTopic);
+      if (previous && !activeId && topicKey) {
+        setActiveId(previous.id);
+        setText((draft) => draft === prefill ? "" : draft);
+        restored.current = true;
+      }
+    }
+  }, [activeId, conversations, initialTopic, isChinese, prefill, topicKey]);
+  useEffect(() => {
+    if (!isChinese) return;
+    const pane = messageScrollRef.current;
+    const save = () => {
+      try {
+        sessionStorage.setItem(memoryKey, JSON.stringify({ id: activeId, text, scroll: pane?.scrollTop }));
+      } catch { /* storage is optional */ }
+    };
+    save();
+    pane?.addEventListener("scrollend", save);
+    return () => pane?.removeEventListener("scrollend", save);
+  }, [activeId, text, isChinese, memoryKey, showWelcome]);
+  const openConversation = (id: string) => {
+    restored.current = true;
+    pendingScroll.current = undefined;
+    if (isChinese) {
+      setTopicKey("");
+      if (text === prefill) setText("");
+    }
+    setActiveId(id);
+  };
   const scrollToLatest = () => {
     const pane = messageScrollRef.current;
-    if (pane) pane.scrollTop = pane.scrollHeight;
+    if (!pane) return;
+    if (pendingScroll.current != null && pane.querySelector(".ai-turn")) {
+      pane.scrollTop = pendingScroll.current;
+      pendingScroll.current = undefined;
+    } else pane.scrollTop = pane.scrollHeight;
   };
   const lastStatus = messages.at(-1)?.status;
   useEffect(scrollToLatest, [active?.id, messages.length, lastStatus]);
@@ -415,11 +470,11 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     if (sending) return;
     setError("");
     if (settingsOpen) {
-      setActiveId(await newConversation(subject, channel));
+      openConversation(await newConversation(subject, channel));
       return;
     }
     if ((text.trim() || images.length) && !confirm("清空当前草稿并新建对话？")) return;
-    setActiveId("");
+    openConversation("");
     setText("");
     setImages([]);
     setMode("引导模式");
@@ -431,7 +486,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       await db.aiMessages.where("conversationId").equals(id).delete();
       await db.aiConversations.delete(id);
     });
-    if (activeId === id) setActiveId("");
+    if (activeId === id) openConversation("");
   };
   const updateConversation = async (
     patch: Partial<Pick<AiConversation, "subject" | "channel">>,
@@ -481,6 +536,11 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     if (!conversationId)
       conversationId = await newConversation(subject, channel);
     const now = Date.now();
+    const topic = active?.topicKey || topicKey;
+    const heading = text.split("\n").find((line) => line.startsWith("题目：")) || text.split("\n")[0];
+    const title = isChinese && topic
+      ? (heading.replace(/^题目：/, "").trim() || "语文专题对话").slice(0, 28)
+      : (text.trim() || "图片题目").slice(0, 28);
     const userMessage: ThreadMessage = {
       simulated,
       id: crypto.randomUUID(),
@@ -506,12 +566,16 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         title:
           active?.title && active.title !== "新对话"
             ? active.title
-            : (userMessage.text || "图片题目").slice(0, 28),
+            : title,
+        ...(isChinese ? (topic
+          ? { kind: "topic" as const, topicKey: topic, topicSummary: active?.topicSummary || title }
+          : { kind: "free" as const }) : {}),
         subject,
         channel,
         updatedAt: now,
       });
     });
+    restored.current = true;
     setActiveId(conversationId);
     setText("");
     setImages([]);
@@ -569,7 +633,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         aria-label="切换会话"
         className="min-h-11 min-w-0 flex-1 rounded-lg border p-2 text-base sm:text-sm"
         value={active?.id || ""}
-        onChange={(event) => setActiveId(event.target.value)}
+        onChange={(event) => openConversation(event.target.value)}
       >
         <option value="">选择会话</option>
         {conversations.map((item) => (
@@ -683,7 +747,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       </button>
       <button
         className="ai-history"
-        onClick={() => setHistoryOpen(true)}
+        onClick={() => { setHistorySearch(""); setHistoryOpen(true); }}
         aria-haspopup="dialog"
         disabled={sending}
       >
@@ -832,22 +896,28 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       </div>
       {historyOpen && (
         <Dialog title="历史记录" onClose={() => setHistoryOpen(false)}>
-          {conversations.length === 0 && (
+          {isChinese && (
+            <input type="search" aria-label="搜索语文对话" placeholder="搜索标题或专题"
+              className="mb-3 w-full rounded-xl border border-slate-200 px-3 py-2"
+              value={historySearch} onChange={(event) => setHistorySearch(event.target.value)} />
+          )}
+          {historyRows.length === 0 && (
             <p className="py-6 text-center text-sm text-slate-500">还没有对话记录</p>
           )}
           <ul className="divide-y divide-slate-100">
-            {conversations.map((item) => (
+            {historyRows.map((item) => (
               <li key={item.id} className="flex items-center gap-3">
                 <button
                   className="min-w-0 flex-1 rounded-lg px-2 py-3 text-left hover:bg-slate-50"
                   onClick={() => {
-                    setActiveId(item.id);
+                    openConversation(item.id);
                     setError("");
                     setHistoryOpen(false);
                   }}
                 >
                   <span className="block truncate font-medium">{item.title}</span>
                   <time className="text-xs text-slate-500">
+                    {isChinese && (item.kind === "topic" ? "专题对话 · " : "自由对话 · ")}
                     {new Date(item.updatedAt).toLocaleString("zh-CN")}
                   </time>
                 </button>
