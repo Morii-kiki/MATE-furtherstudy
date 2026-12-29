@@ -1,0 +1,66 @@
+{
+  "id": "math-algebra-bridge",
+  "title": "分式、有理化与常用恒等式",
+  "moduleCode": "M0",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "先列限制，再动笔",
+      "captions": [
+        "例题：",
+        "1/(1−x) + 1/(1+x)。",
+        "两个分母分别要求 1−x≠0 与 1+x≠0，所以 x≠1 且 x≠−1。",
+        "先把限制写在式子旁边，之后再通分、约分，都不能把这些点加回来。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-algebra-bridge/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-algebra-bridge/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "找公分母，逐项补齐",
+      "captions": [
+        "两个分母 (1−x) 与 (1+x) 的公分母是 (1−x)(1+x)=1−x²。",
+        "第一项分子乘 (1+x)，第二项分子乘 (1−x)，合并分子得到 (1+x)+(1−x)=2。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-algebra-bridge/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-algebra-bridge/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "约分不能放宽定义域",
+      "captions": [
+        "合并后得 2/(1−x²)，并保留 x≠±1。",
+        "反过来若先约分 (x²−4)/(x−2)=x+2，虽然式子在 x≠2 时都成立，但原式在 x=2 无定义，约分后的式子不能直接补上 x=2。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-algebra-bridge/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-algebra-bridge/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "有理化与常用恒等式",
+      "captions": [
+        "遇到根式差，可乘共轭式有理化：",
+        "(√(x+1)−1)/x × (√(x+1)+1)/(√(x+1)+1) = 1/(√(x+1)+1)（x≥0 且 x≠0）。",
+        "极限计算还常用 logₐ(MN)=logₐM+logₐN、sin²x+cos²x=1 与 a^{logₐN}=N。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-algebra-bridge/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-algebra-bridge/3-yunxi.mp3"
+      }
+    }
+  ]
+}

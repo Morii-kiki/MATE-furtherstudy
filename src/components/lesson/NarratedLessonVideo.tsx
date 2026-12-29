@@ -24,6 +24,7 @@ export default function NarratedLessonVideo({
   const mounted = useRef(false)
   const [rate, setRate] = useState(1)
   const [voice, setVoice] = useState<LessonVoiceId>(savedLessonVoice)
+  const [silent, setSilent] = useState(false)
   const [mediaError, setMediaError] = useState(false)
   const [ended, setEnded] = useState(false)
 
@@ -46,7 +47,9 @@ export default function NarratedLessonVideo({
     void element.play().catch(() => setMediaError(true))
   }
 
-  const changeVoice = (next: LessonVoiceId) => {
+  const changeVoice = (next: LessonVoiceId | 'silent') => {
+    setSilent(next === 'silent')
+    if (next === 'silent') return
     if (next === voice) return
     const element = player.current
     if (element) restore.current = { time: element.currentTime, playing: !element.paused }
@@ -58,8 +61,9 @@ export default function NarratedLessonVideo({
 
   return <section className="lesson-narrated-video" aria-label={`${title} · 中文配音视频`} data-testid="narrated-lesson-video">
     <div className="lesson-video-heading"><div><div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><span className="lesson-eyebrow">中文配音 · 视频讲解</span><span className="text-xs text-slate-600"><CreatorSignature /></span></div><h2>先听讲解，再自己做一遍</h2></div><div className="lesson-video-controls">
-      <label className="lesson-video-speed">配音声音<select aria-label="讲解配音声音" value={voice} onChange={event => changeVoice(event.target.value as LessonVoiceId)}>
+      <label className="lesson-video-speed">配音声音<select aria-label="讲解配音声音" value={silent ? 'silent' : voice} onChange={event => changeVoice(event.target.value as LessonVoiceId | 'silent')}>
         {LESSON_VOICE_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+        <option value="silent">静音 · 只看字幕</option>
       </select></label>
       <label className="lesson-video-speed">播放速度<select aria-label="视频播放速度" value={rate} onChange={event => {
         const next = Number(event.target.value)
@@ -69,6 +73,8 @@ export default function NarratedLessonVideo({
     </div></div>
     <video
       ref={player}
+      muted={silent}
+      onVolumeChange={event => { if (!event.currentTarget.muted) setSilent(false) }}
       aria-label={title}
       controls
       playsInline
@@ -89,7 +95,7 @@ export default function NarratedLessonVideo({
       onPlay={() => setEnded(false)}
       onError={() => setMediaError(true)}
     >
-      <source src={video.voices[voice] ?? video.src} type="video/mp4" onError={() => setMediaError(true)} />
+      <source src={video.voices?.[voice] ?? video.src} type="video/mp4" onError={() => setMediaError(true)} />
       <track kind="captions" src={video.captions} srcLang="zh-CN" label="中文字幕文本" />
       <track kind="chapters" src={video.chapters} srcLang="zh-CN" label="讲解章节" />
       你的浏览器暂不支持视频播放，可使用下面的图文练习。

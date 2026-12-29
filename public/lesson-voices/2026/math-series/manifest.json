@@ -1,0 +1,69 @@
+{
+  "id": "math-series",
+  "title": "数项级数判别与幂级数",
+  "moduleCode": "M7",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "部分和收敛，级数才收敛",
+      "captions": [
+        "级数 ∑uₙ 的部分和 Sₙ=u₁+u₂+…+uₙ。",
+        "若 Sₙ 有有限极限 S，称级数收敛于 S。",
+        "收敛的必要条件是 lim uₙ=0，但这不充分：",
+        "调和级数 ∑1/n 的通项趋于 0，级数却发散。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-series/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-series/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "正项级数：比值法与 p 级数",
+      "captions": [
+        "正项级数常用比值法：",
+        "ρ=lim u_{n+1}/uₙ，ρ<1 收敛，ρ>1 发散，ρ=1 失效需另判。",
+        "p 级数 ∑1/nᵖ 当 p>1 收敛、p≤1 发散；",
+        "等比级数 ∑qⁿ 在 |q|<1 时和为 1/(1−q)。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-series/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-series/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "交错级数与绝对、条件收敛",
+      "captions": [
+        "交错级数 ∑(−1)^{n−1}uₙ 若 uₙ 单调递减且趋于 0，由莱布尼茨判别法收敛。",
+        "若 ∑|uₙ| 收敛称绝对收敛（必收敛）；",
+        "若 ∑uₙ 收敛而 ∑|uₙ| 发散，则是条件收敛，例如 ∑(−1)^{n−1}/n。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-series/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-series/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "幂级数的收敛半径与端点",
+      "captions": [
+        "幂级数 ∑aₙxⁿ 的收敛半径可用比值法求 R=1/lim|a_{n+1}/aₙ|（极限存在时）。",
+        "在 (−R,R) 内收敛、(−∞,−R)∪(R,+∞) 发散；",
+        "两个端点 x=±R 必须代回原级数单独判断，不能直接套开区间结论。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-series/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-series/3-yunxi.mp3"
+      }
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "id": "math-derivative-rules",
+  "title": "求导法则、复合与隐函数求导",
+  "moduleCode": "M3",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "先记牢基本求导公式",
+      "captions": [
+        "(xⁿ)′=nxⁿ⁻¹，(sin x)′=cos x，(cos x)′=−sin x，(eˣ)′=eˣ，(ln x)′=1/x（x>0）。",
+        "这些是求导的积木，复杂函数都由它们组合而成。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-rules/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-rules/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "乘积与商：不是分别求导再相乘",
+      "captions": [
+        "乘积法则 (uv)′=u′v+uv′，商的法则 (u/v)′=(u′v−uv′)/v²（v≠0）。",
+        "例如 (x sin x)′=sin x+x cos x，而不是 cos x。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-rules/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-rules/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "复合函数：外层导数乘内层导数",
+      "captions": [
+        "对 y=sin(x²)，外层是 sin u、内层是 u=x²，于是 y′=cos(x²)·2x。",
+        "对 y=e^{2x}，外层 eᵘ、内层 2x，y′=2e^{2x}。",
+        "常见错误是只写外层导数，漏掉内层导数。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-rules/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-rules/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "隐函数与对数求导",
+      "captions": [
+        "方程 x²+y²=1 中 y 是 x 的函数，两边对 x 求导：",
+        "2x+2y·y′=0，得 y′=−x/y（y≠0）。",
+        "幂指函数 y=xˣ 先取对数：",
+        "ln y=x ln x，再求导得 y′/y=ln x+1，所以 y′=xˣ(ln x+1)。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-derivative-rules/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-derivative-rules/3-yunxi.mp3"
+      }
+    }
+  ]
+}

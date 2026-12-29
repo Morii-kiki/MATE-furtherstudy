@@ -1,0 +1,66 @@
+{
+  "id": "math-lhopital-mean",
+  "title": "洛必达法则与中值定理",
+  "moduleCode": "M4",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "先辨别：是不是未定式",
+      "captions": [
+        "洛必达法则只适用于 0/0 或 ∞/∞ 型未定式。",
+        "若代入后是 1/0，则可能是无穷大量而非未定式；",
+        "若是 2/3 这样的确定值，直接代入即可，求导反而会算错。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-lhopital-mean/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-lhopital-mean/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "洛必达示例与先化简",
+      "captions": [
+        "lim(x→0)(eˣ−1)/x 是 0/0 型，求导得 lim eˣ/1 = 1。",
+        "再如 lim(x→0)(sin x−x)/x³，连续三次洛必达得 (cos x−1)/(3x²) → (−sin x)/(6x) → −cos x/6 = −1/6。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-lhopital-mean/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-lhopital-mean/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "其他未定式怎样转化",
+      "captions": [
+        "0·∞ 与 ∞−∞ 可通分或取倒数化为 0/0；",
+        "1^∞ 取对数化为 0·∞。",
+        "例如 lim(x→0⁺) x ln x 写成 lim ln x/(1/x)，是 ∞/∞ 型，求导得 (1/x)/(−1/x²) = −x → 0。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-lhopital-mean/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-lhopital-mean/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "罗尔与拉格朗日中值定理",
+      "captions": [
+        "罗尔定理要求 f 在 [a,b] 连续、(a,b) 可导且 f(a)=f(b)，则存在 ξ 使 f′(ξ)=0。",
+        "拉格朗日中值定理去掉 f(a)=f(b) 的要求，结论是 f(b)−f(a)=f′(ξ)(b−a)。",
+        "用定理前必须逐条检查条件。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-lhopital-mean/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-lhopital-mean/3-yunxi.mp3"
+      }
+    }
+  ]
+}

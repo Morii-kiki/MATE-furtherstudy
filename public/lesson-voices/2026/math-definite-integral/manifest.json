@@ -1,0 +1,67 @@
+{
+  "id": "math-definite-integral",
+  "title": "定积分、变限积分与几何应用",
+  "moduleCode": "M6",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "小矩形越密，越接近曲边面积",
+      "captions": [
+        "把 [a,b] 分成许多小区间，每个小区间用小矩形近似，求和后令分割无限加细，就得到定积分 ∫ₐᵇf(x)dx。",
+        "当 f(x)<0 时矩形带负号，所以定积分是代数和，不总等于几何面积。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-definite-integral/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-definite-integral/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "牛顿-莱布尼茨与换元改限",
+      "captions": [
+        "若 f 在 [a,b] 连续且 F′=f，则 ∫ₐᵇf(x)dx=F(b)−F(a)。",
+        "例 ∫₀¹x²dx=[x³/3]₀¹=1/3。",
+        "若用换元 u=g(x)，必须把 x=a、x=b 同步换成 u 的上下限，不必再代回 x。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-definite-integral/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-definite-integral/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "性质与变限积分求导",
+      "captions": [
+        "∫ₐᵇf=−∫ᵦᵃf，∫ₐᵃf=0；",
+        "奇函数在对称区间 [−a,a] 上积分为 0，偶函数积分为 2∫₀ᵃf。",
+        "若 Φ(x)=∫ₐˣ f(t)dt，则 Φ′(x)=f(x)；",
+        "若上限是函数 H(x)，还要乘 H′(x)。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-definite-integral/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-definite-integral/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "几何应用与反常积分",
+      "captions": [
+        "曲边梯形面积是 ∫ₐᵇ|f(x)|dx（先找零点分段去绝对值）；",
+        "绕 x 轴旋转体体积 V=π∫ₐᵇf²(x)dx。",
+        "反常积分按极限处理，如 ∫₁^{+∞}1/x²dx = lim_{b→∞}(1−1/b)=1。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-definite-integral/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-definite-integral/3-yunxi.mp3"
+      }
+    }
+  ]
+}

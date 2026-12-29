@@ -407,6 +407,8 @@ try {
   await capture(phone, 'mobile-syntax')
   for (const id of ['math-derivative-meaning', reading.id]) {
     await phone.goto(`${origin}/lessons/${id}`, { waitUntil: 'networkidle' })
+    const mode = phone.getByRole('button', { name: '图文练习', exact: true })
+    if (await mode.count()) await mode.click()
     await axis(phone).waitFor()
     await phone.getByRole('button', { name: '单步 →' }).click()
     await assertFitsPhone(phone, `${id} visual`)
