@@ -34,6 +34,7 @@ export default function Achievements() {
       const totalMinutes = sessions.reduce((a, s) => a + s.minutes, 0)
       const vocabDone = Number((await db.settings.get('vocabDone'))?.value || 0)
       const mathDone = Number((await db.settings.get('mathDone'))?.value || 0)
+      const chineseDone = Number((await db.settings.get('chineseDone'))?.value || 0)
       const wrongTotal = Number((await db.settings.get('wrongTotal'))?.value || 0)
       const reviewCount = wrongQs.reduce((a, q) => a + q.reviewCount, 0)
       const overdue = wrongQs.filter(
@@ -64,7 +65,7 @@ export default function Achievements() {
         ['exam_low', examResults.some((h) => h.score / h.total < 0.4)],
         ['wrong_10', wrongQs.length >= 10],
         ['wrong_review_10', reviewCount >= 10], ['wrong_review_50', reviewCount >= 50],
-        ['practice_100', vocabDone + mathDone >= 100],
+        ['practice_100', vocabDone + mathDone + chineseDone >= 100],
         ['all_tasks_today', fullTaskDay],
         ['week_5days', weekCheckins >= 5],
         ['minutes_600', totalMinutes >= 600], ['minutes_1500', totalMinutes >= 1500], ['minutes_3000', totalMinutes >= 3000],

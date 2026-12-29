@@ -1,16 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { DEFAULT_LESSON_VOICE, LESSON_VOICE_OPTIONS, type LessonVoiceId } from '../../data/lessonVideos'
+import { LESSON_VOICE_OPTIONS, type LessonVoiceId } from '../../data/lessonVideos'
 import type { LessonVideo } from '../../data/lessonVideos'
+import { saveLessonVoice, savedLessonVoice } from '../../utils/lessonVoice'
 import CreatorSignature from '../CreatorSignature'
-
-const VOICE_STORAGE_KEY = 'mate_lesson_voice'
-const savedVoice = (): LessonVoiceId => {
-  try {
-    const value = localStorage.getItem(VOICE_STORAGE_KEY)
-    if (LESSON_VOICE_OPTIONS.some(option => option.id === value)) return value as LessonVoiceId
-  } catch { /* storage may be unavailable */ }
-  return DEFAULT_LESSON_VOICE
-}
 
 export default function NarratedLessonVideo({
   video,
@@ -31,7 +23,7 @@ export default function NarratedLessonVideo({
   const restore = useRef<{ time: number; playing: boolean } | null>(null)
   const mounted = useRef(false)
   const [rate, setRate] = useState(1)
-  const [voice, setVoice] = useState<LessonVoiceId>(savedVoice)
+  const [voice, setVoice] = useState<LessonVoiceId>(savedLessonVoice)
   const [mediaError, setMediaError] = useState(false)
   const [ended, setEnded] = useState(false)
 
@@ -61,7 +53,7 @@ export default function NarratedLessonVideo({
     setMediaError(false)
     setEnded(false)
     setVoice(next)
-    try { localStorage.setItem(VOICE_STORAGE_KEY, next) } catch { /* storage may be unavailable */ }
+    saveLessonVoice(next)
   }
 
   return <section className="lesson-narrated-video" aria-label={`${title} · 中文配音视频`} data-testid="narrated-lesson-video">
