@@ -15,7 +15,7 @@ import './chineseExam.css'
 import './examMapToggle.css'
 import {
   papers, paperOf, paperFullScore, objectiveMaxOf, paperQuestions, saveQuestionMap,
-  questionPoints, isMissingStem, isEssay, hasVerifiedAnswer, hasOptions, answerOrPending, EXAM_DURATION_MINUTES,
+  questionPoints, isMissingStem, isEssay, hasVerifiedAnswer, answerOrPending, EXAM_DURATION_MINUTES,
   loadNavMemory, saveNavMemory, loadDraft, saveDraft, clearDraft, emptyDraft,
   loadRecords, addRecord, loadUnfinishedDrafts, visibleQuestions,
   type ExamDraft, type ExamMode, type ExamQuestion, type NavMemory, type NavPosition, type EssayMethod,
@@ -593,14 +593,14 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
             <p className="text-[11px] leading-6 text-slate-500">在线开始，作答自动暂存在本机；刷新或退出后可恢复进度，模拟考试按最初截止时间继续计时。判错且有作答的题目会自动写入语文错题本，带真题来源。</p>
           </div>
           <ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600">
-            <li>01 · 左侧保留完整原卷与材料，右侧输入电子答案。</li>
-            <li>02 · 选择题点选；填空、阅读、应用文与作文键入，自由练习可即时或自主对答案；客观题自动判分，主观题待 AI 判分。</li>
+            <li>01 · 左侧保留完整原卷与材料，右侧只填电子答案；题干与选项一律以原卷为准，不在答题区重复展示。</li>
+            <li>02 · 选择题点选 A / B / C / D 字母按钮；填空、阅读、应用文与作文键入，自由练习可即时或自主对答案；客观题自动判分，主观题待 AI 判分。</li>
             <li>03 · 作文支持直接打字，也可自备纸张手写后拍照或上传文件。</li>
             <li>04 · 可标记复查题，题号导航支持左／右切换、显隐与加宽答题区。</li>
             <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；模拟考试退出不暂停计时。</li>
             <li>06 · 交卷后按 150 分卷面分值显示客观题自动得分与逐题解析，主观题由 AI 老师判分；客观错题同步到语文错题本。</li>
           </ol>
-          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 {objMax} 分自动判分，主观题 {subPending} 分（阅读分析、应用文、作文）待 AI 老师判定，本页不计入自动得分，也不把 150 分当作已完成总分。{year === 2014 ? '2014 年阅读 12 题分值已按整数分配，写作结构为应用文 40 分 + 作文 30 分，具体分值以原卷为准。' : ''}</div>
+          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干与选项以原卷为准，答题区只提供 A / B / C / D 字母按钮与作答框；客观题 {objMax} 分自动判分，主观题 {subPending} 分（阅读分析、应用文、作文）待 AI 老师判定，本页不计入自动得分，也不把 150 分当作已完成总分。{year === 2014 ? '2014 年阅读 12 题分值已按整数分配，写作结构为应用文 40 分 + 作文 30 分，具体分值以原卷为准。' : ''}</div>
           <details className="exam-map-toggle mt-4">
             <summary>调整答题卡（高级）</summary>
             <div className="mt-3"><QuestionMapEditor subject="chinese" map={questionMap.map(zhToSpec)} onChange={applyQuestionMap} answers={answersForMap} marks={marksForMap} protectedNumbers={protectedNumbers} /></div>
@@ -980,7 +980,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   }
 
   const picked = current ? draft.answers[current.number] : undefined
-  const choiceGraded = draft.mode === 'practice' && answerMode === 'instant' && current?.type === 'single' && Boolean(picked) && hasVerifiedAnswer(current)
+  const choiceGraded = draft.mode === 'practice' && answerMode === 'instant' && current?.type === 'single' && Boolean(picked) && !isMissingStem(current) && hasVerifiedAnswer(current)
   const manualRevealed = draft.mode === 'practice' && answerMode === 'manual' && current?.type === 'single' && revealed.includes(current.number)
   const selfRevealed = draft.mode === 'practice' && current && current.type !== 'single' && !isEssay(current) && (draft.ratings[current.number] !== undefined || (answerMode === 'manual' && revealed.includes(current.number)))
   const currentWrong = draft.mode === 'practice' && current && isQuestionWrong(current)
@@ -1114,38 +1114,24 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                 <button type="button" onClick={() => toggleMark(current.number)} className={`rounded-lg border px-3 py-2 text-xs ${marks.includes(current.number) ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 text-slate-500'}`}>{marks.includes(current.number) ? '取消标记' : '标记复查'}</button>
               </div>
             </div>
-            {isMissingStem(current) ? <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-800">
-              <p className="font-semibold">此题题干暂缺，请对照原卷 PDF 查看完整题面</p>
-              {!hasOptions(current) && <p className="mt-1 font-semibold">本题选项见原卷 PDF</p>}
-              <p className="mt-1">题干 / 选项缺失的题不计入自动得分，也不写入错题本；{hasVerifiedAnswer(current) ? '参考答案：' + current.answer : '参考答案待补。'}</p>
-              <a href={current.sourcePaperUrl || paper?.paperUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-white px-3 font-semibold text-[#245476]">查看原卷 PDF →</a>
-            </div> : <>
-              <h3 className="mt-5 text-base font-medium leading-8 text-slate-800 whitespace-pre-line">{current.question}</h3>
-              {current.material && <details open={current.material.length <= 1200} className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
-                <summary className="cursor-pointer text-xs font-semibold text-slate-600">题干材料（点击展开 / 收起）</summary>
-                <p className="mt-2 max-h-72 overflow-y-auto whitespace-pre-line text-xs leading-6 text-slate-700">{current.material}</p>
-              </details>}
-              {current.type === 'single' && (hasOptions(current) ? <div className="mt-5 grid gap-2">
-                {(current.options || []).map((option, i) => {
-                  const letter = 'ABCD'[i]
-                  const isCorrect = letter === current.answer
-                  const isPicked = letter === picked
-                  const cls = choiceGraded ? (isCorrect ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : isPicked ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-200 bg-white text-slate-500')
-                    : isPicked ? 'border-blue-600 bg-blue-50 text-blue-700 font-medium' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300'
-                  return <button type="button" key={letter} disabled={choiceGraded} aria-pressed={isPicked}
-                    className={`flex min-h-11 items-start gap-3 rounded-xl border px-4 py-2.5 text-left text-sm leading-6 ${cls}`}
-                    onClick={() => {
-                      update({ answers: { ...draft.answers, [current.number]: letter } })
-                      if (draft.mode === 'practice' && answerMode === 'instant' && hasVerifiedAnswer(current) && letter !== current.answer) void recordWrongOnce(current, letter)
-                    }}>
-                    <b className="shrink-0">{letter}</b><span>{option}</span>
-                  </button>
-                })}
-              </div> : <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-800">
-                <p className="font-semibold">本题选项见原卷 PDF</p>
-                <p className="mt-1">选项尚未录入题库，不提供空按钮、不计入自动判分与错题本。</p>
-                <a href={current.sourcePaperUrl || paper?.paperUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-white px-3 font-semibold text-[#245476]">查看原卷 PDF →</a>
-              </div>)}
+            <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-500">题干与选项以原卷 PDF 为准，本区只填答案；请对照原卷题面选择或作答。</p>
+            {current.type === 'single' && <div className="mt-5 grid grid-cols-4 gap-2" role="group" aria-label="答案选项">
+              {['A', 'B', 'C', 'D'].map(letter => {
+                const isCorrect = letter === current.answer
+                const isPicked = letter === picked
+                const cls = choiceGraded ? (isCorrect ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : isPicked ? 'border-red-300 bg-red-50 text-red-700' : 'border-slate-200 bg-white text-slate-500')
+                  : isPicked ? 'border-blue-600 bg-blue-50 text-blue-700 font-medium' : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300'
+                return <button type="button" key={letter} disabled={choiceGraded} aria-pressed={isPicked}
+                  className={`flex min-h-11 items-center justify-center rounded-xl border text-sm font-semibold ${cls}`}
+                  onClick={() => {
+                    update({ answers: { ...draft.answers, [current.number]: letter } })
+                    if (draft.mode === 'practice' && answerMode === 'instant' && hasVerifiedAnswer(current) && letter !== current.answer) void recordWrongOnce(current, letter)
+                  }}>
+                  {letter}
+                </button>
+              })}
+            </div>}
+            {isMissingStem(current) && <p className="mt-2 text-[11px] text-slate-400">本题题库核验状态未入库，不计入自动得分，也不写入错题本；仍可对照原卷作答留档。</p>}
               {(current.type === 'blank' || (current.type === 'subjective' && !isEssay(current))) && <>
                 <textarea className="mt-5 w-full min-h-24 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" aria-label={`第 ${current.number} 题答案`} value={draft.answers[current.number] || ''}
                   onChange={event => update({ answers: { ...draft.answers, [current.number]: event.target.value } })}
@@ -1209,7 +1195,6 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                   </div>}
                 </div>
               })()}
-            </>}
             <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
               {currentWrong && <span className="text-xs text-red-600">本题判错</span>}
               <button type="button" disabled={draft.index === 0} onClick={() => update({ index: draft.index - 1 })} className={`${btn} flex-1`}>上一题</button>
