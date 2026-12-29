@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLiveQuery } from "dexie-react-hooks";
-import { selectedCourse, labels } from "../utils/courses";
+import { selectedCourse } from "../utils/courses";
 import { Link, useLocation } from "react-router-dom";
 import { db } from "../db/db";
 import type {
@@ -9,7 +10,7 @@ import type {
   AiMessage,
   AiSubject,
 } from "../db/types";
-import { Badge, Button, Dialog, SegmentedControl } from "../components/ui";
+import { Button, Dialog, SegmentedControl } from "../components/ui";
 import { compressImage } from "../utils/image";
 import {
   askAiTeacher,
@@ -21,6 +22,203 @@ import {
 } from "../utils/aiTeacher";
 import { isLoggedIn } from "../utils/sync";
 import { useAdaptiveViewport } from "../utils/adaptiveViewportContext";
+import "./aiWelcome.css";
+
+const modes = {
+  引导模式: "请用引导式教学，先给提示并提一个问题，暂不公布完整答案。",
+  详细讲解: "请从基础知识开始逐步讲解，说明每一步的依据。",
+  快速解答: "请简洁给出答案和关键步骤。",
+  专项训练: "请围绕这个知识点出一道练习题，等我回答后再点评。",
+};
+
+// The existing gateway accepts up to 8,000 characters including the mode instruction.
+const questionLimit = 8000 - Math.max(...Object.values(modes).map((hint) => hint.length)) - 1;
+const starters = {
+  explain: "请讲解这个知识点：",
+  review: "请帮我分析这道错题，找出出错的原因：",
+};
+
+const symbols = {
+  history: "M3 5v5h5 M3 10a9 9 0 1 1 0 5 M12 7v5l3 2",
+  plus: "M4 12h16 M12 4v16",
+  picture: "M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3Z M4 20l10-10 8 8 M10 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  up: "M12 21V3 M5 10l7-7 7 7",
+  down: "m6 9 6 6 6-6",
+  check: "M5 12l5 5L20 7",
+  camera: "M3 7h4l2-3h6l2 3h4q1 0 1 2v10q0 1-1 1H3q-1 0-1-1V9q0-2 1-2Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  book: "M12 6Q7 3 2 4v15q5-1 10 2 5-3 10-2V4q-5-1-10 2v15 M6 8l2 .5 M16 8.5l2-.5",
+  wrong: "M6 2h13q2 0 2 2v16q0 2-2 2H6q-1 0-1-1V3q0-1 1-1 M2 7h5 M2 12h5 M2 17h5 M10 9l6 6 M10 15l6-6",
+};
+
+function Glyph({ name }: { name: keyof typeof symbols }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d={symbols[name]} />
+    </svg>
+  );
+}
+
+type TeachingMode = keyof typeof modes;
+type ThreadMessage = AiMessage & { simulated?: boolean };
+const modeOptions = Object.keys(modes) as TeachingMode[];
+
+function ModePicker({ value, onChange }: {
+  value: TeachingMode;
+  onChange: (value: TeachingMode) => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const open = cursor !== null;
+
+  // Render outside the scrollable scene so the rounded menu can flip up near the bottom.
+  useLayoutEffect(() => {
+    if (!open || !trigger.current || !list.current) return;
+    const anchor = trigger.current;
+    const menu = list.current;
+    const position = () => {
+      const box = anchor.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop ?? 0;
+      const left = viewport?.offsetLeft ?? 0;
+      const below = top + (viewport?.height ?? window.innerHeight) - box.bottom - 16;
+      const above = box.top - top - 16;
+      const up = below < menu.scrollHeight + 2 && above > below;
+      menu.style.maxHeight = Math.max(44, up ? above : below) + "px";
+      menu.style.top = (up ? box.top - menu.offsetHeight - 8 : box.bottom + 8) + "px";
+      menu.style.left = Math.max(left + 8, box.right - menu.offsetWidth) + "px";
+    };
+    const dismiss = (event: Event) => {
+      const node = event.target as Node;
+      if (!anchor.contains(node) && !menu.contains(node)) setCursor(null);
+    };
+    position();
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("focusin", dismiss);
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    window.visualViewport?.addEventListener("resize", position);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("focusin", dismiss);
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      window.visualViewport?.removeEventListener("resize", position);
+    };
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (cursor !== null) list.current?.children[cursor]?.scrollIntoView({ block: "nearest" });
+  }, [cursor]);
+
+  const choose = (option: TeachingMode) => {
+    onChange(option);
+    setCursor(null);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  const navigate = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    const index = cursor ?? modeOptions.indexOf(value);
+    const last = modeOptions.length - 1;
+    switch (event.key) {
+      case "ArrowDown": setCursor(open ? Math.min(index + 1, last) : index); break;
+      case "ArrowUp": setCursor(open ? Math.max(0, index - 1) : index); break;
+      case "Home": setCursor(0); break;
+      case "End": setCursor(last); break;
+      case "Enter":
+      case " ":
+        if (open) choose(modeOptions[index]);
+        else setCursor(index);
+        break;
+      case "Escape": setCursor(null); break;
+      case "Tab": setCursor(null); return;
+      default: return;
+    }
+    event.preventDefault();
+  };
+
+  return (
+    <>
+      <button
+        className="ai-mode-trigger"
+        ref={trigger}
+        role="combobox"
+        aria-label="辅导模式"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-activedescendant={open ? id + "-" + cursor : undefined}
+        onClick={() => setCursor(open ? null : modeOptions.indexOf(value))}
+        onKeyDown={navigate}
+      >
+        {value}<Glyph name="down" />
+      </button>
+      {open && createPortal(
+        <ul className="ai-mode-list" role="listbox" id={id} ref={list} aria-label="辅导模式">
+          {modeOptions.map((option, index) => (
+            <li
+              key={option}
+              id={id + "-" + index}
+              role="option"
+              aria-selected={value === option}
+              data-highlight={cursor === index}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseMove={() => setCursor(index)}
+              onClick={() => choose(option)}
+            >
+              {option}{value === option && <Glyph name="check" />}
+            </li>
+          ))}
+        </ul>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+function Spark() {
+  return (
+    <svg className="ai-spark" aria-hidden="true" viewBox="0 0 44 44" fill="currentColor">
+      <path d="M20 1C22 16 25 19 40 21C25 23 22 26 20 42C18 26 15 23 0 21C15 19 18 16 20 1Z" />
+      <circle cx="38" cy="6" r="3.8" />
+    </svg>
+  );
+}
+
+// Local examples only. Preview turns never enter the context sent to a model.
+function previewReply(question: AiMessage, mode: TeachingMode, followUp: boolean) {
+  if (question.images?.length) {
+    return "模拟对话暂时无法识别图片。把题干或你卡住的那一步写下来，我们可以接着讨论。";
+  }
+  if (/过去完成时|past perfect/i.test(question.text)) {
+    const example = "When I arrived at the station, the train had already left.";
+    if (mode === "专项训练") {
+      return "试着填空。\n\nBy the time I reached the cinema, the film ____ (start).\n\n先判断哪个动作发生得更早，再写出动词的形式。";
+    }
+    if (mode === "快速解答") return "过去完成时表示在过去某个时间之前已经发生的动作，结构是 had + 过去分词。";
+    const ending = mode === "引导模式"
+      ? "火车离开和我到达车站，哪个动作发生得更早？"
+      : "火车先离开，我后到站。到站用一般过去时 arrived，更早的动作就用过去完成时 had left。";
+    return "先把句子里的两个动作放在同一条时间线上。\n\n" + example + "\n\n" + ending;
+  }
+  if (followUp) return "试着写出你的判断，再说说你用到了题目里的哪个条件。我们可以从这一步往下看。";
+  switch (mode) {
+    case "详细讲解": return "我们可以分三步来看。\n\n先明确题目要解决的问题，再找出已知条件，最后检查每一步推理的依据。\n\n你想先看哪一步？";
+    case "快速解答": return "先圈出题目要求和最关键的条件。你希望核对最终答案，还是只看关键一步？";
+    case "专项训练": return "先做一道热身题。试着用一句话概括这个知识点，再举一个适用的例子。";
+    default: return "我们先从你最不确定的地方开始。\n\n你是没看懂题意，还是知道题目在问什么，但不知道第一步怎么做？";
+  }
+}
+
+function previewDelay(signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(resolve, 480);
+    signal.addEventListener("abort", () => {
+      window.clearTimeout(timer);
+      reject(new Error("已停止生成"));
+    }, { once: true });
+  });
+}
 
 const SUBJECTS = [
   { value: "auto" as const, label: "自动识别" },
@@ -48,16 +246,19 @@ const newConversation = async (subject: AiSubject, channel: AiChannel) => {
 };
 
 export default function AITeacher() {
-  const scope=selectedCourse(useLocation().search)
+  const scope = selectedCourse(useLocation().search);
+  return <TeacherPanel key={scope} scope={scope} />;
+}
+
+function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const saved = useLiveQuery(
     () => db.aiConversations.orderBy("updatedAt").reverse().toArray(),
     [],
     [],
   );
-  const conversations = scope ? saved.filter(x=>x.subject===scope) : saved
+  const conversations = scope ? saved.filter((item) => item.subject === scope) : saved;
   const [activeId, setActiveId] = useState("");
-  const active =
-    conversations.find((item) => item.id === activeId) || conversations[0];
+  const active = conversations.find((item) => item.id === activeId);
   const queriedMessages = useLiveQuery(
     (): Promise<AiMessage[]> =>
       active
@@ -68,7 +269,10 @@ export default function AITeacher() {
         : Promise.resolve([]),
     [active?.id],
   );
-  const messages = queriedMessages ?? [];
+  const messages: ThreadMessage[] = active
+    ? (queriedMessages ?? []).filter((item) => item.conversationId === active.id)
+    : [];
+  const showWelcome = !active || (active.title === "新对话" && messages.length === 0);
   const [subject, setSubject] = useState<AiSubject>(scope || "auto");
   const [channel, setChannel] = useState<AiChannel>(() =>
     getPreferredAiChannel(),
@@ -82,19 +286,28 @@ export default function AITeacher() {
   );
   const [serviceError, setServiceError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [mode, setMode] = useState<TeachingMode>("引导模式");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const shortViewport = useAdaptiveViewport().height < 500;
   const fileRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
 
-  const refreshServiceStatus = async () => {
+  const checking = useRef<Promise<AiServiceStatus | null> | null>(null);
+  const refreshServiceStatus = () => {
     setServiceError("");
-    try {
-      setServiceStatus(await fetchAiServiceStatus());
-    } catch {
-      setServiceStatus(null);
-      setServiceError("无法连接本站 AI 服务");
-    }
+    checking.current = fetchAiServiceStatus().then(
+      (status) => {
+        setServiceStatus(status);
+        return status;
+      },
+      () => {
+        setServiceStatus(null);
+        setServiceError("无法连接本站 AI 服务");
+        return null;
+      },
+    );
   };
 
   useEffect(() => {
@@ -119,15 +332,17 @@ export default function AITeacher() {
       setActiveId(active.id);
     }
   }, [active]);
-  useEffect(() => {
+  const scrollToLatest = () => {
     const pane = messageScrollRef.current;
     if (pane) pane.scrollTop = pane.scrollHeight;
-  }, [active?.id, messages.length]);
+  };
+  const lastStatus = messages.at(-1)?.status;
+  useEffect(scrollToLatest, [active?.id, messages.length, lastStatus]);
   useEffect(() => () => requestRef.current?.abort(), []);
 
   const userConfigured = hasCompleteUserAiConfig();
   const loggedIn = isLoggedIn();
-  const readiness = (() => {
+  const getReadiness = (status: AiServiceStatus | null) => {
     if (serviceError)
       return {
         ready: false,
@@ -135,7 +350,7 @@ export default function AITeacher() {
         title: "AI 服务未连接",
         detail: serviceError,
       };
-    if (!serviceStatus)
+    if (!status)
       return {
         ready: false,
         tone: "slate",
@@ -150,7 +365,7 @@ export default function AITeacher() {
           title: "官方 API 需要登录",
           detail: "登录云存档账号后即可使用后台模型。",
         };
-      if (!serviceStatus.officialAvailable)
+      if (!status.officialAvailable)
         return {
           ready: false,
           tone: "amber",
@@ -161,10 +376,10 @@ export default function AITeacher() {
         ready: true,
         tone: "emerald",
         title: "官方 API 已配置",
-        detail: `${serviceStatus.officialProviders} 个后台接口；发送时检测实时可用性。`,
+        detail: `${status.officialProviders} 个后台接口；发送时检测实时可用性。`,
       };
     }
-    if (!serviceStatus.userGatewayAvailable)
+    if (!status.userGatewayAvailable)
       return {
         ready: false,
         tone: "amber",
@@ -184,7 +399,8 @@ export default function AITeacher() {
       title: "个人 API 已就绪",
       detail: "请求通过本站安全中转，不受浏览器跨域限制。",
     };
-  })();
+  };
+  const readiness = getReadiness(serviceStatus);
 
   const statusTone =
     readiness.tone === "emerald"
@@ -195,8 +411,20 @@ export default function AITeacher() {
           ? "border-amber-200 bg-amber-50 text-amber-700"
           : "border-slate-200 bg-slate-50 text-slate-600";
 
-  const create = async () =>
-    setActiveId(await newConversation(subject, channel));
+  const create = async () => {
+    if (sending) return;
+    setError("");
+    if (settingsOpen) {
+      setActiveId(await newConversation(subject, channel));
+      return;
+    }
+    if ((text.trim() || images.length) && !confirm("清空当前草稿并新建对话？")) return;
+    setActiveId("");
+    setText("");
+    setImages([]);
+    setMode("引导模式");
+    inputRef.current?.focus();
+  };
   const remove = async (id: string) => {
     if (sending || !confirm("确认删除这段对话及图片？")) return;
     await db.transaction("rw", db.aiConversations, db.aiMessages, async () => {
@@ -221,33 +449,40 @@ export default function AITeacher() {
     updateConversation({ channel: value });
   };
   const addImages = async (files: FileList | null) => {
-    if (!files) return;
+    if (!files?.length) return;
+    setError("");
     const available = Math.max(0, 3 - images.length);
     const next: string[] = [];
+    if (files.length > available) setError("每次最多添加 3 张图片。");
     for (const file of Array.from(files).slice(0, available)) {
       if (
         !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
         file.size > 5 * 1024 * 1024
-      )
+      ) {
+        setError("请选择不超过 5 MB 的 JPG、PNG 或 WebP 图片。");
         continue;
-      const image = await compressImage(file, 1600);
-      next.push(image.dataUrl);
+      }
+      try {
+        const image = await compressImage(file, 1600);
+        next.push(image.dataUrl);
+      } catch {
+        setError("图片读取失败，请换一张图片。");
+      }
     }
-    setImages((items) => [...items, ...next]);
+    setImages((items) => [...items, ...next].slice(0, 3));
   };
   const sendCore = async () => {
     if (sending || (!text.trim() && !images.length)) return;
-    if (!readiness.ready) {
-      setError(`${readiness.title}：${readiness.detail}`);
-      return;
-    }
     setSending(true);
     setError("");
+    const status = serviceStatus ?? (await checking.current);
+    const simulated = !getReadiness(status).ready;
     let conversationId = active?.id;
     if (!conversationId)
       conversationId = await newConversation(subject, channel);
     const now = Date.now();
-    const userMessage: AiMessage = {
+    const userMessage: ThreadMessage = {
+      simulated,
       id: crypto.randomUUID(),
       conversationId,
       role: "user",
@@ -256,7 +491,8 @@ export default function AITeacher() {
       status: "complete",
       createdAt: now,
     };
-    const assistant: AiMessage = {
+    const assistant: ThreadMessage = {
+      simulated,
       id: crypto.randomUUID(),
       conversationId,
       role: "assistant",
@@ -264,7 +500,6 @@ export default function AITeacher() {
       status: "pending",
       createdAt: now + 1,
     };
-    const prior = conversationId === active?.id ? messages : [];
     await db.transaction("rw", db.aiMessages, db.aiConversations, async () => {
       await db.aiMessages.bulkAdd([userMessage, assistant]);
       await db.aiConversations.update(conversationId, {
@@ -283,12 +518,20 @@ export default function AITeacher() {
     const controller = new AbortController();
     requestRef.current = controller;
     try {
-      const response = await askAiTeacher(
-        channel,
-        subject,
-        [...prior, userMessage],
-        controller.signal,
-      );
+      let response: string;
+      if (simulated) {
+        await previewDelay(controller.signal);
+        response = previewReply(userMessage, mode, messages.some((item) => item.simulated));
+      } else {
+        // Keep the mode instruction out of the saved question and demo turns out of real requests.
+        const prompt = { ...userMessage, text: modes[mode] + "\n" + userMessage.text };
+        response = await askAiTeacher(
+          channel,
+          subject,
+          [...messages.filter((item) => !item.simulated), prompt],
+          controller.signal,
+        );
+      }
       await db.aiMessages.update(assistant.id, {
         text: response,
         status: "complete",
@@ -299,10 +542,8 @@ export default function AITeacher() {
         text: message,
         status: "error",
       });
-      setError(message);
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
-      setSending(false);
       await db.aiConversations.update(conversationId, {
         updatedAt: Date.now(),
       });
@@ -310,6 +551,7 @@ export default function AITeacher() {
   };
 
   const send = async () => {
+    if (sending) return;
     try {
       await sendCore();
     } catch (cause) {
@@ -377,263 +619,254 @@ export default function AITeacher() {
       )}
     </>
   );
-  return (
-    <div className="ai-teacher-page grid h-full min-h-0 min-w-0 grid-cols-1 bg-white xl:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="ai-conversations-sidebar hidden min-h-0 flex-col border-r border-slate-200 bg-slate-50/80 xl:flex">
-        <div className="border-b border-slate-200 p-4">
-          <Button className="w-full" onClick={create}>
-            + 新建对话
-          </Button>
+  const attachments = images.length > 0 && (
+    <div
+      className={`ai-composer-attachments flex gap-2 ${shortViewport ? "mb-2 overflow-x-auto pb-1 pt-2" : "mb-3 flex-wrap"}`}
+    >
+      {images.map((image, index) => (
+        <div key={index} className="relative shrink-0">
+          <img
+            src={image}
+            alt="待发送附件"
+            className={`${shortViewport ? "h-10 w-14" : "h-20 w-24"} rounded-lg border border-slate-200 object-cover`}
+          />
+          <button
+            aria-label={`移除待发送附件 ${index + 1}`}
+            onClick={() =>
+              setImages((items) =>
+                items.filter((_, i) => i !== index),
+              )
+            }
+            className="absolute -right-1 -top-1 grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-sm text-white"
+          >
+            ×
+          </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {conversations.map((conversation) => (
-            <div
-              key={conversation.id}
-              className={`group mb-1 flex items-center rounded-lg ${active?.id === conversation.id ? "bg-white shadow-sm ring-1 ring-slate-200" : "hover:bg-white/70"}`}
-            >
-              <button
-                onClick={() => setActiveId(conversation.id)}
-                className="min-w-0 flex-1 px-3 py-3 text-left"
-              >
-                <span className="block truncate text-sm font-medium text-slate-800">
-                  {conversation.title}
-                </span>
-                <span className="mt-1 block text-xs text-slate-400">
-                  {conversation.subject === "math"
-                    ? "高等数学"
-                    : conversation.subject === "english"
-                      ? "英语"
-                      : conversation.subject==="chinese" ? "语文" : "自动识别"}{" "}
-                  · {conversation.channel === "official" ? "官方" : "个人 API"}
-                </span>
-              </button>
-              <button
-                aria-label="删除对话"
-                onClick={() => remove(conversation.id)}
-                className="mr-2 rounded px-2 py-1 text-xs text-slate-300 opacity-0 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
-              >
-                删除
-              </button>
+      ))}
+    </div>
+  );
+  const imagePicker = (
+    <input
+      ref={fileRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      multiple
+      className="hidden"
+      onChange={(event) => {
+        void addImages(event.currentTarget.files);
+        event.currentTarget.value = "";
+      }}
+    />
+  );
+  const onQuestionKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing &&
+      event.nativeEvent.keyCode !== 229
+    ) {
+      event.preventDefault();
+      send();
+    }
+  };
+  const fillPrompt = (prompt: string) => {
+    const current = Object.values(starters).find((prefix) => text.startsWith(prefix));
+    const question = current ? text.slice(current.length) : text;
+    if (prompt.length + question.length <= questionLimit) setText(prompt + question);
+    inputRef.current?.focus();
+  };
+
+  const tools = (
+    <div className="ai-scene-tools">
+      <button className="ai-pill" onClick={create} disabled={sending}>
+        <Glyph name="plus" />新对话
+      </button>
+      <button
+        className="ai-history"
+        onClick={() => setHistoryOpen(true)}
+        aria-haspopup="dialog"
+        disabled={sending}
+      >
+        <Glyph name="history" />历史记录
+      </button>
+    </div>
+  );
+
+  const composer = (
+    <div data-testid="ai-composer" className="ai-composer ai-start-box">
+      {attachments}
+      <textarea
+        ref={inputRef}
+        aria-label="给 AI 老师的问题"
+        placeholder={showWelcome ? "输入问题，或粘贴一张题目截图…" : "继续提问…"}
+        rows={shortViewport ? 1 : 2}
+        value={text}
+        maxLength={questionLimit}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={onQuestionKeyDown}
+        onPaste={(event) => {
+          if (event.clipboardData.files.length) {
+            event.preventDefault();
+            void addImages(event.clipboardData.files);
+          }
+        }}
+      />
+      <div className="ai-start-actions">
+        <button
+          data-testid="ai-compact-settings"
+          disabled={sending}
+          aria-label="辅导设置"
+          aria-haspopup="dialog"
+          title="辅导设置"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Glyph name="plus" />
+        </button>
+        {imagePicker}
+        <button
+          onClick={() => fileRef.current?.click()}
+          disabled={sending}
+          aria-label="上传题目图片"
+          title="上传题目图片"
+        >
+          <Glyph name="picture" />
+        </button>
+        <ModePicker value={mode} onChange={setMode} />
+        {sending ? (
+          <button
+            className="ai-submit"
+            aria-label="停止"
+            title="停止"
+            onClick={() => requestRef.current?.abort()}
+          >
+            <span className="ai-stop" />
+          </button>
+        ) : (
+          <button
+            className="ai-submit"
+            aria-label="发送"
+            title="发送"
+            onClick={send}
+            disabled={!text.trim() && !images.length}
+          >
+            <Glyph name="up" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderWelcome = () => (
+    <section className="ai-scene" aria-label="AI 老师辅导">
+      <div className="ai-scene-scroll" data-testid="ai-message-scroll">
+        {tools}
+        <div className="ai-start">
+          <Spark />
+          <h2>今天想弄懂什么？</h2>
+          {composer}
+          {error && <p className="ai-start-error" role="alert">{error}</p>}
+          <div className="ai-shortcuts">
+            <button className="ai-pill" onClick={() => fileRef.current?.click()} disabled={sending}>
+              <Glyph name="camera" />拍题解答
+            </button>
+            <button className="ai-pill" onClick={() => fillPrompt(starters.explain)}>
+              <Glyph name="book" />讲知识点
+            </button>
+            <button className="ai-pill" onClick={() => fillPrompt(starters.review)}>
+              <Glyph name="wrong" />分析错题
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+
+  const renderChat = () => (
+    <section className="ai-teacher-page ai-thread" aria-label="AI 老师辅导">
+      {tools}
+      <div
+        ref={messageScrollRef}
+        data-testid="ai-message-scroll"
+        className="ai-message-scroll"
+        role="log"
+        aria-label="对话内容"
+      >
+        <div className="ai-thread-body">
+          {messages.map((message) => (
+            <div key={message.id} className={message.role === "user" ? "ai-question" : "ai-reply"}>
+              {message.role === "assistant" && <span className="ai-avatar"><Spark /></span>}
+              <div className="ai-turn" data-status={message.status}>
+                {message.role === "assistant" && message.simulated && (
+                  <span className="ai-preview-label">模拟回复</span>
+                )}
+                {message.images?.length ? (
+                  <div className="ai-turn-images">
+                    {message.images.map((image, index) => (
+                      <img
+                        key={index}
+                        src={image}
+                        alt={`题目附件 ${index + 1}`}
+                        onLoad={scrollToLatest}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+                {message.status === "pending"
+                  ? <span className="ai-typing" role="status" aria-label="正在回复"><i /><i /><i /></span>
+                  : message.text}
+              </div>
             </div>
           ))}
         </div>
-        <div className="border-t border-slate-200 p-4 text-xs leading-5 text-slate-400">
-          登录后，对话和图片自动保存到服务器；未登录仅此设备。
-          <Link to="/settings#ai" className="ml-1 text-blue-600">
-            API 设置
-          </Link>
-        </div>
-      </aside>
-
-      <main className="flex min-h-0 min-w-0 flex-col bg-canvas">
-        {!shortViewport && (
-          <div className="ai-conversation-switcher flex shrink-0 gap-2 border-b bg-white px-3 py-2 xl:hidden">
-            {conversationControls}
-          </div>
-        )}
-        <header className="ai-teacher-header shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="font-bold text-slate-950">AI 老师辅导</h1>
-              {!shortViewport && (
-                <Badge color="bg-blue-50 text-blue-700">{scope ? labels[scope] : "全科"}</Badge>
-              )}
-            </div>
-            {shortViewport ? (
-              <Button
-                data-testid="ai-compact-settings"
-                variant="secondary"
-                aria-haspopup="dialog"
-                onClick={() => setSettingsOpen(true)}
-              >
-                辅导设置
-              </Button>
-            ) : (
-              <div className="ai-controls flex min-w-0 flex-wrap items-center gap-2">
-                {tutoringControls}
-              </div>
-            )}
-          </div>
-        </header>
-        <div
-          className={`ai-service-status mx-4 mt-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-xs sm:mx-6 ${statusTone}`}
-          role="status"
-        >
-          <span className="font-semibold">● {readiness.title}</span>
-          {!shortViewport && (
-            <span className="ai-service-detail opacity-80">
-              {readiness.detail}
-            </span>
+      </div>
+      <div className="ai-thread-footer">
+        {error && <p className="ai-start-error" role="alert">{error}</p>}
+        {composer}
+      </div>
+    </section>
+  );
+  return (
+    <>
+      <div className="ai-welcome" data-compact={shortViewport}>
+        {showWelcome ? renderWelcome() : renderChat()}
+      </div>
+      {historyOpen && (
+        <Dialog title="历史记录" onClose={() => setHistoryOpen(false)}>
+          {conversations.length === 0 && (
+            <p className="py-6 text-center text-sm text-slate-500">还没有对话记录</p>
           )}
-          {serviceActions}
-        </div>
-        <div
-          ref={messageScrollRef}
-          data-testid="ai-message-scroll"
-          className="ai-message-scroll @container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-6"
-        >
-          <div className="mx-auto max-w-[860px] space-y-6">
-            {messages.length === 0 && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 @min-[640px]:p-8">
-                <h2 className="mt-2 text-xl font-bold text-slate-950 @min-[640px]:text-2xl">
-                  这道题哪里没看懂？
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-slate-500">
-                  输入问题，或上传题目和解题过程。
-                </p>
-                <div className="mt-5 grid gap-3 @min-[640px]:grid-cols-3">
-                  {[
-                    scope==='chinese'?'这句古文怎么断句？':scope==='english'?'帮我分析这个长句':'分析这道题的考点',
-                    scope==='chinese'?'解释这个文言实词':scope==='math'?'检查我的推导过程':'帮我修改英语作文',
-                    "只给提示，先别公布答案",
-                  ].map((prompt) => (
-                    <button
-                      key={prompt}
-                      onClick={() => setText(prompt)}
-                      className="min-h-11 rounded-xl border border-slate-200 p-3 text-left text-sm text-slate-600 hover:border-blue-300 hover:bg-blue-50"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
-              >
-                <div
-                  className={`min-w-0 max-w-[94%] rounded-2xl px-4 py-3 text-sm leading-7 @min-[640px]:max-w-[82%] @min-[640px]:px-5 @min-[640px]:py-4 ${message.role === "user" ? "bg-blue-600 text-white" : message.status === "error" ? "border border-rose-200 bg-rose-50 text-rose-700" : "border border-slate-200 bg-white text-slate-700 shadow-sm"}`}
+          <ul className="divide-y divide-slate-100">
+            {conversations.map((item) => (
+              <li key={item.id} className="flex items-center gap-3">
+                <button
+                  className="min-w-0 flex-1 rounded-lg px-2 py-3 text-left hover:bg-slate-50"
+                  onClick={() => {
+                    setActiveId(item.id);
+                    setError("");
+                    setHistoryOpen(false);
+                  }}
                 >
-                  {message.images?.length ? (
-                    <div className="mb-3 grid grid-cols-3 gap-2">
-                      {message.images.map((image, index) => (
-                        <img
-                          key={index}
-                          src={image}
-                          alt={`题目附件 ${index + 1}`}
-                          className="max-h-44 min-w-0 rounded-lg object-contain"
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {message.status === "pending"
-                      ? "正在分析题目…"
-                      : message.text}
-                  </div>
-                </div>
-              </div>
+                  <span className="block truncate font-medium">{item.title}</span>
+                  <time className="text-xs text-slate-500">
+                    {new Date(item.updatedAt).toLocaleString("zh-CN")}
+                  </time>
+                </button>
+                <button
+                  className="p-2 text-sm text-slate-500 hover:text-rose-700"
+                  aria-label={`删除对话：${item.title}`}
+                  onClick={() => remove(item.id)}
+                >
+                  删除
+                </button>
+              </li>
             ))}
-          </div>
-        </div>
-        <div
-          data-testid="ai-composer"
-          className="ai-composer shrink-0 border-t border-slate-200 bg-white px-3 py-3 sm:px-8"
-        >
-          <div className="mx-auto max-w-[860px]">
-            {images.length > 0 && (
-              <div
-                className={`ai-composer-attachments flex gap-2 ${shortViewport ? "mb-2 overflow-x-auto pb-1 pt-2" : "mb-3 flex-wrap"}`}
-              >
-                {images.map((image, index) => (
-                  <div key={index} className="relative shrink-0">
-                    <img
-                      src={image}
-                      alt="待发送附件"
-                      className={`${shortViewport ? "h-10 w-14" : "h-20 w-24"} rounded-lg border border-slate-200 object-cover`}
-                    />
-                    <button
-                      aria-label={`移除待发送附件 ${index + 1}`}
-                      onClick={() =>
-                        setImages((items) =>
-                          items.filter((_, i) => i !== index),
-                        )
-                      }
-                      className="absolute -right-1 -top-1 grid h-8 w-8 place-items-center rounded-full bg-slate-900 text-sm text-white"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="flex items-end gap-1.5 rounded-2xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-blue-500 focus-within:shadow-[var(--focus-ring)]">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                className="hidden"
-                onChange={(event) => addImages(event.target.files)}
-              />
-              <button
-                onClick={() => fileRef.current?.click()}
-                disabled={sending}
-                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
-                aria-label="上传题目图片"
-              >
-                +
-              </button>
-              <textarea
-                aria-label="给 AI 老师的问题"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.nativeEvent.keyCode !== 229
-                  ) {
-                    event.preventDefault();
-                    send();
-                  }
-                }}
-                rows={shortViewport ? 1 : 2}
-                maxLength={8000}
-                placeholder="描述你的问题，Enter 发送，Shift+Enter 换行…"
-                className={`${shortViewport ? "max-h-20" : "max-h-40"} min-h-11 min-w-0 flex-1 resize-none border-0 px-1 py-2 text-base leading-6 outline-none sm:text-sm`}
-              />
-              {sending ? (
-                <Button
-                  className="shrink-0"
-                  variant="secondary"
-                  onClick={() => requestRef.current?.abort()}
-                >
-                  停止
-                </Button>
-              ) : (
-                <Button
-                  className="shrink-0"
-                  onClick={send}
-                  disabled={
-                    !readiness.ready || (!text.trim() && !images.length)
-                  }
-                >
-                  发送
-                </Button>
-              )}
-            </div>
-            {error && (
-              <p
-                className={`mt-2 text-xs text-rose-600 ${shortViewport ? "max-h-12 overflow-y-auto" : ""}`}
-              >
-                {error}
-              </p>
-            )}
-            <p className="ai-composer-note mt-2 text-center text-[11px] text-slate-400">
-              每次请求保留最近 3 张图片，较早图片不再发送，需要时请重新附图。AI
-              可能出错，请核对。
-            </p>
-          </div>
-        </div>
-      </main>
+          </ul>
+        </Dialog>
+      )}
       {settingsOpen && (
         <Dialog
           title="辅导设置"
-          description="小屏或键盘打开时，这里保留会话、学科和 API 设置；关闭后继续输入，未发送内容不会丢失。"
+          description="选择会话、学科和服务方式。"
           onClose={() => setSettingsOpen(false)}
           footer={<Button onClick={() => setSettingsOpen(false)}>完成</Button>}
         >
@@ -665,6 +898,6 @@ export default function AITeacher() {
           </div>
         </Dialog>
       )}
-    </div>
+    </>
   );
 }
