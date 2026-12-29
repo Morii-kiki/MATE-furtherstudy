@@ -89,9 +89,7 @@ function ChinesePractice() {
   }, [focusStep])
 
   const item = items[index] ?? items[0]
-  if (!item) return <div className="mx-auto w-full max-w-[1100px] px-[clamp(24px,4vw,65px)] py-10 text-sm text-[#506078]">
-    该题型请在真题中练习。<Link to="/exam?subject=chinese" className="ml-2 font-semibold text-[#245476] underline">前往语文真题 →</Link>
-  </div>
+  if (!item) return <div className="mx-auto w-full max-w-[1100px] px-[clamp(24px,4vw,65px)] py-10 text-sm text-[#506078]">暂无可练习的语文题目。</div>
 
   const { step, stage } = item
   const question = step[stage]
@@ -573,15 +571,15 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
         <span className="font-semibold text-blue-700">本卷作答统计</span>
         <span>累计作答 <b className="text-slate-900">{records.length}</b> 次</span>
-        <span>最高分 <b className="text-slate-900">{bestScore ?? '—'}</b> / {fullScore}</span>
-        <span>最近得分 <b className="text-slate-900">{records[0]?.score ?? '—'}</b> / {fullScore}</span>
+        <span>最高分（客观题自动分） <b className="text-slate-900">{bestScore ?? '—'}</b> / {fullScore}</span>
+        <span>最近得分（客观题自动分） <b className="text-slate-900">{records[0]?.score ?? '—'}</b> / {fullScore}</span>
         <span>最近用时 <b className="text-slate-900">{records[0]?.minutes ?? '—'}</b> 分钟</span>
       </div>
       <p className="mt-4 text-xs font-semibold tracking-widest text-blue-600">电脑端模拟考试</p>
       <h1 className="mt-2 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
       <div className="mt-5 grid gap-6 md:grid-cols-[1fr_250px]">
         <section>
-          <h2 className="font-semibold">完整作答与自主核分</h2>
+          <h2 className="font-semibold">完整作答与客观题自动核分</h2>
           <div className="mt-3 space-y-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
             <p className="text-xs font-semibold text-slate-700">选择作答方式</p>
             <label className="flex items-start gap-2 text-xs leading-6 text-slate-600">
@@ -596,13 +594,13 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
           </div>
           <ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600">
             <li>01 · 左侧保留完整原卷与材料，右侧输入电子答案。</li>
-            <li>02 · 选择题点选；填空、阅读、应用文与作文键入，自由练习可即时对答案与自评。</li>
+            <li>02 · 选择题点选；填空、阅读、应用文与作文键入，自由练习可即时或自主对答案；客观题自动判分，主观题待 AI 判分。</li>
             <li>03 · 作文支持直接打字，也可自备纸张手写后拍照或上传文件。</li>
             <li>04 · 可标记复查题，题号导航支持左／右切换、显隐与加宽答题区。</li>
             <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；模拟考试退出不暂停计时。</li>
-            <li>06 · 交卷后按 150 分卷面分值显示得分与逐题解析，错题同步到语文错题本。</li>
+            <li>06 · 交卷后按 150 分卷面分值显示客观题自动得分与逐题解析，主观题由 AI 老师判分；客观错题同步到语文错题本。</li>
           </ol>
-          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 40 分、阅读分析 40 分、写作 70 分（应用文 20 + 作文 50），合计 150 分。</div>
+          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 40 分、阅读分析 40 分、写作 70 分（应用文 20 + 作文 50），合计 150 分。主观题（阅读分析、应用文、作文）正误与得分后续由 AI 老师判定，本页不计入自动得分。</div>
           <details className="mt-4">
             <summary className="cursor-pointer text-xs text-slate-500">调整答题卡（高级）</summary>
             <div className="mt-3"><ZhQuestionMapEditor year={year} /></div>
@@ -673,8 +671,9 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const scorable = questions.filter(q => !isMissingStem(q))
   const allScorable = paperQuestions(year).filter(q => !isMissingStem(q))
   const fullScore = paperFullScore(year)
+  /** 前端只自动判客观题（选择 / 填空）；主观题与作文留待 AI 老师判分，不计入自动得分与错题本。 */
   const scoreOf = (q: ExamQuestion, ratings: Record<number, boolean>, answers: Record<number, string>) => {
-    if (!hasVerifiedAnswer(q)) return 0
+    if (q.type === 'subjective' || !hasVerifiedAnswer(q)) return 0
     return q.type === 'single'
       ? (answers[q.number] === q.answer ? questionPoints(q) : 0)
       : (ratings[q.number] === true ? questionPoints(q) : 0)
@@ -702,12 +701,13 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       const ratings = { ...draft.ratings }
       if (draft.mode === 'practice' && (draft.answerMode || 'instant') === 'instant' && !auto) {
         for (const q of scorable) {
-          // 仅对有已核实参考答案的填空题自动核对；主观题/作文与缺答案题一律不自动判错。
+          // 仅对有已核实参考答案的填空题自动核对；主观题/作文留待 AI 判分，缺答案题一律不自动判错。
           if (q.type === 'blank' && hasVerifiedAnswer(q) && ratings[q.number] === undefined && draft.answers[q.number]?.trim()) {
             ratings[q.number] = draft.answers[q.number].trim() === q.answer.trim()
           }
         }
       }
+      // 主观题不写 ratings，也不计入自动得分与错题本；后续由 AI 老师判正误。
       let wrongCount = 0
       if (!draft.recorded) {
         const recordedWrong = loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []
@@ -727,8 +727,9 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
         }
         await db.sessions.add({ category: 'exam', subject: 'chinese', date: todayStr(), minutes: Math.max(1, Math.round((Date.now() - draft.startedAt) / 60000)), createdAt: Date.now() })
       }
+      /** 记录分值为客观题自动得分；卷面满分固定按 150 分，主观题得分后续由 AI 判定。 */
       const score = allScorable.reduce((sum, q) => sum + scoreOf(q, ratings, draft.answers), 0)
-      const total = allScorable.reduce((sum, q) => sum + questionPoints(q), 0)
+      const total = fullScore
       const submittedAt = Date.now()
       addRecord({
         id: `${paper.paperId}-${submittedAt}`, year, mode: draft.mode, scope: draft.scope, section: draft.section,
@@ -814,10 +815,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const subjectiveList = allScorable.filter(q => q.type === 'subjective')
   const objectiveScore = objectiveList.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)
   const objectiveMax = objectiveList.reduce((sum, q) => sum + questionPoints(q), 0)
-  const subjectiveScore = subjectiveList.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)
   const subjectiveMax = subjectiveList.reduce((sum, q) => sum + questionPoints(q), 0)
-  const subjectiveUnchecked = subjectiveList.filter(q => !hasVerifiedAnswer(q) || draft.ratings[q.number] === undefined).length
-  const totalScore = objectiveScore + subjectiveScore
   const wrongQuestions = allScorable.filter(q => q.type !== 'subjective' && hasVerifiedAnswer(q) && (q.type === 'single'
     ? Boolean(draft.answers[q.number]?.trim()) && draft.answers[q.number] !== q.answer
     : Boolean(draft.answers[q.number]?.trim()) && draft.ratings[q.number] === false))
@@ -876,9 +874,10 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   }
   const rateBlank = async (questionNumber: number, isRight: boolean) => {
     const q = allScorable.find(item => item.number === questionNumber)
+    if (q?.type !== 'blank') return
     const mine = draft.answers[questionNumber] || ''
     update({ ratings: { ...draft.ratings, [questionNumber]: isRight } })
-    if (!isRight && mine.trim() && q) await recordWrongOnce(q, mine)
+    if (!isRight && mine.trim()) await recordWrongOnce(q, mine)
   }
   const restart = () => {
     clearDraft(year)
@@ -908,7 +907,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
         <button type="button" className="text-xs text-slate-500" onClick={onBack}>{backLabel}</button>
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
-          <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（自评，非官方成绩）' : '练习结果（自评）'}</h2>
+          <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（客观题自动判分，主观题待 AI 判分）' : '练习结果（客观题自动判分，主观题待 AI 判分）'}</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-blue-100 bg-white p-3">
               <p className="text-xs font-semibold text-[#245476]">客观题自动得分</p>
@@ -916,14 +915,16 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               <p className="mt-1 text-[11px] leading-5 text-slate-500">仅按已核实参考答案自动判分；缺答案题不计对错。</p>
             </div>
             <div className="rounded-xl border border-amber-100 bg-white p-3">
-              <p className="text-xs font-semibold text-amber-800">主观题自评 / 未核对</p>
-              <p className="mt-1 text-2xl font-semibold text-amber-700">{subjectiveScore}<span className="ml-1 text-xs font-normal text-slate-400">/ {subjectiveMax} 分 · 未核对 {subjectiveUnchecked} 题</span></p>
-              <p className="mt-1 text-[11px] leading-5 text-slate-500">按评分标准自行核对，不计入自动统计；作文按评分标准自行核对，不计入自动统计。</p>
+              <p className="text-xs font-semibold text-amber-800">主观题待 AI 判分</p>
+              <p className="mt-1 text-2xl font-semibold text-amber-700">待判<span className="ml-1 text-xs font-normal text-slate-400">· 共 {subjectiveList.length} 题 / {subjectiveMax} 分</span></p>
+              <p className="mt-1 text-[11px] leading-5 text-slate-500">阅读分析、应用文与作文仅展示参考答案与评分要点，正误与得分后续由 AI 老师判定，不计入自动统计。</p>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-xs text-slate-500">卷面合计（含主观自评）</span><span className="text-3xl font-semibold text-slate-900">{totalScore}</span><span className="text-sm text-slate-400">/ {fullScore} 分</span></div>
-          <p className="mt-2 text-xs leading-6 text-slate-500">分项明细（含自评）：{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：<b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b></span>)}</p>
-          <p className="mt-1 text-xs leading-6 text-slate-500">未作答 {unanswered} 题 · 错题 {wrongQuestions.length} 题{notice ? ` · ${notice}` : ''}。主观题可在下方逐题回顾中自评或标记「待核对」；只有有作答、有已核实参考答案且判错的客观题才同步到语文错题本。</p>
+          <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-xs text-slate-500">客观题自动得分 / 150 分卷面</span><span className="text-3xl font-semibold text-slate-900">{objectiveScore}</span><span className="text-sm text-slate-400">/ {fullScore} 分（主观题 {subjectiveMax} 分待 AI 判分）</span></div>
+          <p className="mt-2 text-xs leading-6 text-slate-500">分项明细：{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：{part.list.some(q => q.type === 'subjective')
+            ? <b>待 AI 判分（{part.list.reduce((sum, q) => sum + questionPoints(q), 0)} 分）</b>
+            : <b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b>}</span>)}</p>
+          <p className="mt-1 text-xs leading-6 text-slate-500">未作答 {unanswered} 题 · 错题 {wrongQuestions.length} 题{notice ? ` · ${notice}` : ''}。主观题（阅读分析、应用文、作文）由 AI 老师判分，本页不计入自动得分与错题本；只有有作答、有已核实参考答案且判错的客观题才同步到语文错题本。</p>
         </div>
         <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -948,7 +949,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             const right = resultCorrect(q), wrong = resultWrong(q)
             return <div className={`mt-4 rounded-2xl border p-4 ${right ? 'border-emerald-200 bg-emerald-50/40' : wrong ? 'border-red-200 bg-red-50/40' : 'border-slate-200 bg-slate-50/60'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold leading-7"><span className="mr-2 text-blue-600">第 {q.number} 题 · {q.section}</span><span className={right ? 'text-emerald-700' : wrong ? 'text-red-700' : 'text-slate-500'}>{right ? '答对' : wrong ? '答错' : (q.type === 'subjective' || !hasVerifiedAnswer(q)) && rating === undefined ? '待核对' : '待自评 / 未答'}</span></h4>
+                <h4 className="text-sm font-semibold leading-7"><span className="mr-2 text-blue-600">第 {q.number} 题 · {q.section}</span><span className={right ? 'text-emerald-700' : wrong ? 'text-red-700' : q.type === 'subjective' ? 'text-amber-700' : 'text-slate-500'}>{right ? '答对' : wrong ? '答错' : q.type === 'subjective' ? '待 AI 判分' : !hasVerifiedAnswer(q) && rating === undefined ? '待核对' : '待自评 / 未答'}</span></h4>
                 <button type="button" onClick={() => setFocusedQuestion(null)} className="text-xs text-slate-500">收起</button>
               </div>
               <p className="mt-2 text-sm leading-7 text-slate-800">{q.question}</p>
@@ -958,11 +959,12 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               </div>
               {renderEssayAssets(q.number)}
               {q.analysis?.trim() && <p className="mt-1 text-xs leading-6 text-slate-500">解析：{q.analysis}</p>}
-              {!hasVerifiedAnswer(q) && <p className="mt-2 text-xs leading-6 text-slate-500">{isEssayQuestion ? '作文按评分标准自行核对，不计入自动统计；参考答案待补。' : '参考答案待补，不自动判错，请对照原卷 PDF 自行核对。'}</p>}
-              {q.type !== 'single' && hasVerifiedAnswer(q) && <div className="mt-2 flex flex-wrap items-center gap-2">
+              {q.type === 'subjective' && <p className="mt-2 text-xs leading-6 text-slate-500">{isEssayQuestion ? '作文正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。' : '主观题正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。'}</p>}
+              {q.type !== 'subjective' && !hasVerifiedAnswer(q) && <p className="mt-2 text-xs leading-6 text-slate-500">参考答案待补，不自动判错，请对照原卷 PDF 自行核对。</p>}
+              {q.type === 'blank' && hasVerifiedAnswer(q) && <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-slate-400">自评：</span>
                 <button type="button" aria-pressed={rating === true} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(q.number, true)}>答对了</button>
-                <button type="button" aria-pressed={rating === false} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(q.number, false)}>答错了{mine.trim() && q.type !== 'subjective' ? '（加入错题本）' : ''}</button>
+                <button type="button" aria-pressed={rating === false} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(q.number, false)}>答错了{mine.trim() ? '（加入错题本）' : ''}</button>
               </div>}
             </div>
           })()}
@@ -1150,7 +1152,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                 <textarea className="mt-5 w-full min-h-24 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" aria-label={`第 ${current.number} 题答案`} value={draft.answers[current.number] || ''}
                   onChange={event => update({ answers: { ...draft.answers, [current.number]: event.target.value } })}
                   placeholder={current.type === 'subjective' ? '按要点写下你的作答……' : '写下你的答案……'} />
-                <p className="mt-2 text-[11px] text-slate-400">{!hasVerifiedAnswer(current) ? '参考答案待补：不自动判对错，请对照原卷 PDF 自行核对。' : current.type === 'subjective' ? '主观题按评分标准自行核对，不计入自动统计；参考答案与解析供对照。' : draft.mode === 'exam' ? '考试模式不即时判分，交卷后统一核对参考答案并自评。' : answerMode === 'instant' ? '即时对答案：选择题选完即显示参考答案与解析；填空题点「对照参考答案自评」。' : '自主对答案：随时点「对答案」查看本题参考答案与解析，不受作答顺序限制。'}</p>
+                <p className="mt-2 text-[11px] text-slate-400">{!hasVerifiedAnswer(current) ? '参考答案待补：不自动判对错，请对照原卷 PDF 自行核对。' : current.type === 'subjective' ? '主观题正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。' : draft.mode === 'exam' ? '考试模式不即时判分，交卷后统一核对参考答案并自评。' : answerMode === 'instant' ? '即时对答案：选择题选完即显示参考答案与解析；填空题点「对照参考答案自评」。' : '自主对答案：随时点「对答案」查看本题参考答案与解析，不受作答顺序限制。'}</p>
               </>}
               {isEssay(current) && <div className="mt-5 space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1166,7 +1168,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                   <textarea className="w-full min-h-60 rounded-xl border border-slate-200 bg-white p-4 text-sm leading-8 text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" aria-label={`第 ${current.number} 题作文`} value={draft.answers[current.number] || ''}
                     onChange={event => update({ answers: { ...draft.answers, [current.number]: event.target.value } })}
                     placeholder="在此直接输入你的文章……（自动暂存在本机）" />
-                  <p className="text-[11px] text-slate-400">作文按评分标准自行核对，不计入自动统计；已输入内容自动暂存。</p>
+                  <p className="text-[11px] text-slate-400">作文正误与得分后续由 AI 老师判定，本页不计入自动统计；已输入内容自动暂存。</p>
                 </> : <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/40 p-4">
                   <p className="text-xs leading-6 text-slate-600">请自备纸张手写，完成后拍照或选择图片 / PDF 文件上传。附件仅保存在本机，可点击预览或删除。</p>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -1196,12 +1198,13 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               </div>}
               {selfRevealed && (() => {
                 const verified = hasVerifiedAnswer(current)
+                const subjective = current.type === 'subjective'
                 const rated = draft.ratings[current.number] !== undefined
-                const tone = !verified || !rated ? 'border-blue-200 bg-blue-50/70 text-blue-900' : draft.ratings[current.number] ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : 'border-red-200 bg-red-50/70 text-red-900'
+                const tone = subjective || !verified || !rated ? 'border-blue-200 bg-blue-50/70 text-blue-900' : draft.ratings[current.number] ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900' : 'border-red-200 bg-red-50/70 text-red-900'
                 return <div className={`mt-5 rounded-2xl border p-4 text-xs leading-6 ${tone}`} role="status">
-                  <p className="font-semibold">参考答案：{answerOrPending(current)}　{!verified ? '不自动判错，请对照原卷或评分标准自行核对' : !rated ? (isEssay(current) ? '按评分标准自行核对，不计入自动统计' : '请按要点自评') : draft.ratings[current.number] ? '自评答对' : '自评答错（有作答已加入语文错题本）'}</p>
+                  <p className="font-semibold">参考答案：{answerOrPending(current)}　{subjective ? '主观题待 AI 判分，本页不计入自动统计与错题本' : !verified ? '不自动判错，请对照原卷自行核对' : !rated ? '请按要点自评' : draft.ratings[current.number] ? '自评答对' : '自评答错（有作答已加入语文错题本）'}</p>
                   {current.analysis?.trim() && <p className="mt-1">解析：{current.analysis}</p>}
-                  {draft.mode === 'practice' && verified && <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {draft.mode === 'practice' && verified && !subjective && <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span>{rated ? '改判：' : '自评：'}</span>
                     <button type="button" aria-pressed={draft.ratings[current.number] === true} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(current.number, true)}>答对了</button>
                     <button type="button" aria-pressed={draft.ratings[current.number] === false} className="min-h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600" onClick={() => void rateBlank(current.number, false)}>答错了</button>
@@ -1212,7 +1215,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
               {currentWrong && <span className="text-xs text-red-600">本题判错</span>}
               <button type="button" disabled={draft.index === 0} onClick={() => update({ index: draft.index - 1 })} className={`${btn} flex-1`}>上一题</button>
-              {draft.mode === 'practice' && answerMode === 'instant' && current.type !== 'single' && !isEssay(current) && !isMissingStem(current) && hasVerifiedAnswer(current) && draft.ratings[current.number] === undefined && <button type="button" onClick={() => void rateBlank(current.number, draft.answers[current.number]?.trim() === current.answer.trim())} className={btn}>对照参考答案自评</button>}
+              {draft.mode === 'practice' && answerMode === 'instant' && current.type === 'blank' && !isMissingStem(current) && hasVerifiedAnswer(current) && draft.ratings[current.number] === undefined && <button type="button" onClick={() => void rateBlank(current.number, draft.answers[current.number]?.trim() === current.answer.trim())} className={btn}>对照参考答案自评</button>}
               {draft.mode === 'practice' && answerMode === 'manual' && !isEssay(current) && !isMissingStem(current) && <button type="button" onClick={() => toggleReveal(current.number)} className={btn}>{revealed.includes(current.number) ? '收起答案' : '对答案'}</button>}
               <span className="text-xs tabular-nums text-slate-400">{draft.index + 1}/{questions.length}</span>
               {draft.index < questions.length - 1
