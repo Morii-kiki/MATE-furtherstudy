@@ -120,6 +120,10 @@ export type ExamDraft = {
   essayMethods?: Record<number, EssayMethod>
   /** 已即时写入语文错题本的题号，避免练习模式即时判错与交卷重复入库 */
   wrongRecorded: number[]
+  /** 练习模式对答案方式：即时对答案 / 自主对答案（随时可点开答案） */
+  answerMode?: 'instant' | 'manual'
+  /** 自主对答案模式下已主动查看过答案的题号 */
+  revealed?: number[]
 }
 export type ExamRecord = {
   id: string
@@ -150,12 +154,14 @@ export type NavMemory = {
   panelCollapsed: boolean
   /** 题目铺满全屏：默认左右各半，开启后隐藏原卷、答题区占满 100% */
   fullWidth: boolean
+  /** 练习模式默认对答案方式，随时可调 */
+  answerMode: 'instant' | 'manual'
 }
 export const defaultNavMemory = (): NavMemory => ({
   level: 'list', year: null, mode: 'practice', scope: 'total', section: 'single',
   index: 0, scrollTop: 0, showPaperPdf: false,
   navPosition: 'right', navCollapsed: false, navHidden: false,
-  panelCollapsed: false, fullWidth: false,
+  panelCollapsed: false, fullWidth: false, answerMode: 'instant',
 })
 
 const readJson = <T>(key: string): T | null => {
@@ -190,19 +196,21 @@ export function loadNavMemory(): NavMemory {
     navHidden: Boolean(saved.navHidden),
     panelCollapsed: Boolean(saved.panelCollapsed),
     fullWidth: Boolean(saved.fullWidth),
+    answerMode: saved.answerMode === 'manual' ? 'manual' : 'instant',
   }
 }
 export function saveNavMemory(patch: Partial<NavMemory>) {
   writeJson(NAV_KEY, { ...loadNavMemory(), ...patch })
 }
 
-export function emptyDraft(year: number, mode: ExamMode, scope: ExamScope, section: ExamSection): ExamDraft {
+export function emptyDraft(year: number, mode: ExamMode, scope: ExamScope, section: ExamSection, answerMode: 'instant' | 'manual' = 'instant'): ExamDraft {
   const now = Date.now()
   return {
     year, mode, scope, section, answers: {}, ratings: {},
     stage: 'taking', index: 0, startedAt: now,
     deadlineAt: mode === 'exam' ? now + EXAM_DURATION_MINUTES * 60000 : null,
     submittedAt: null, recorded: false, marks: [], essayMethods: {}, wrongRecorded: [],
+    answerMode, revealed: [],
   }
 }
 export function loadDraft(year: number): ExamDraft | null {
