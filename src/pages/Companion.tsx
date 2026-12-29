@@ -22,6 +22,8 @@ import {
 } from './zhExamStore'
 
 const EMPTY_ASSETS: never[] = []
+/** 返回入口统一样式：列表、总览、答题、结果页一致，避免裸文字与胶囊混用 */
+const backPillClass = 'inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]'
 
 type ChineseItem = { step: StudyStep; stage: 'initial' | 'delayed' }
 type ChineseAnswer = { pick: number; correct: boolean }
@@ -322,7 +324,7 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
     <div className="mx-auto max-w-6xl">
       <div className="flex flex-nowrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold text-slate-900">大学语文历年真题</h2>
-        <Link className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]" to="/study?subject=chinese">← 返回语文学习中心</Link>
+        <Link className={backPillClass} to="/study?subject=chinese">← 返回语文学习中心</Link>
       </div>
       {records.length > 0 && <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
         <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
@@ -524,8 +526,8 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
   return <div className="zh-exam-overview min-h-full bg-slate-50 p-4 md:p-6">
     <div className="mx-auto max-w-4xl rounded-3xl border border-slate-200 bg-white p-5 md:p-7">
       <div className="flex flex-nowrap items-center justify-between gap-3">
-        <button type="button" onClick={onBack} className="text-xs text-slate-500">← 返回真题库</button>
-        <Link className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]" to="/study?subject=chinese">← 返回语文学习中心</Link>
+        <button type="button" onClick={onBack} className={backPillClass}>← 返回真题库</button>
+        <Link className={backPillClass} to="/study?subject=chinese">← 返回语文学习中心</Link>
       </div>
       {pdfState === 'missing' && <div role="alert" data-testid="zh-exam-missing-alert" className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-800">
         <span aria-hidden="true" className="mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-rose-500 text-[10px] font-bold text-white">!</span>
@@ -806,8 +808,6 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const answeredCount = scorable.filter(isAnswered).length
   const remain = draft.mode === 'exam' && draft.deadlineAt ? Math.max(0, draft.deadlineAt - now) : 0
   const remainSeconds = Math.ceil(remain / 1000)
-  const requestBack = () => onBack()
-
   const setEssayMethod = (number: number, method: EssayMethod) => update({ essayMethods: { ...essayMethods, [number]: method } })
   const uploadEssayFiles = async (number: number, fileList: FileList | null) => {
     if (!fileList?.length) return
@@ -887,7 +887,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     }
     return <div className="zh-exam min-h-full bg-slate-50 p-5 md:p-9">
       <div className="mx-auto max-w-4xl">
-        <button type="button" className="text-xs text-slate-500" onClick={onBack}>{backLabel}</button>
+        <button type="button" className={backPillClass} onClick={onBack}>{backLabel}</button>
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
           <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（客观题自动判分，主观题待 AI 判分）' : '练习结果（客观题自动判分，主观题待 AI 判分）'}</h2>
@@ -1020,7 +1020,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   return <div className="exam-workspace zh-workspace fixed inset-0 z-50 flex min-w-0 flex-col bg-slate-100 text-slate-900">
     <header className="exam-workspace-header zh-header flex shrink-0 flex-nowrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-0.5 sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <button type="button" onClick={requestBack} title={backLabel} className="min-h-11 shrink-0 px-1 text-xs text-slate-500">{backLabel.replace('← ', '保存并退出 · ')}</button>
+        <button type="button" onClick={onBack} title={backLabel} aria-label={backLabel.replace('← ', '保存并退出 · ')} className={backPillClass}><span aria-hidden="true">←</span>保存并退出 · {backLabel.replace('← ', '')}</button>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{paperTitle(year)}</h1>
       </div>
       <div className="flex shrink-0 items-center gap-2">

@@ -1,5 +1,5 @@
 import Login from '../pages/Login'
-import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { Link, useLocation, useNavigationType } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { db } from '../db/db'
@@ -98,6 +98,15 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
   const routerNavigationType = useNavigationType()
   // Routes with an explicit location report POP internally; retain the real navigation action.
   const navigationType = suppliedNavigationType ?? routerNavigationType
+  // 站内返回目标：记住进入当前页面前的站内路径，避免 history.back 退到站外或不相关页面
+  const currentPath = loc.pathname + loc.search
+  const [appBackHref, setAppBackHref] = useState<string | null>(null)
+  const lastPathRef = useRef(currentPath)
+  useEffect(() => {
+    if (navigationType !== 'POP' && currentPath !== lastPathRef.current) setAppBackHref(lastPathRef.current)
+    lastPathRef.current = currentPath
+  }, [currentPath, navigationType])
+  const wrongbookBackHref = appBackHref && appBackHref !== currentPath && !appBackHref.startsWith('/login') ? appBackHref : '/'
   const mainRef = useRef<HTMLElement>(null)
   const scrollPositions = useRef(new Map<string, number>())
   const scrollLocation = useRef({ key: loc.key, path: `${loc.pathname}${loc.search}` })
@@ -303,12 +312,6 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
   }
   const dictationBackHref = `/vocabulary?${backParams.toString()}`
   const lessonBackHref = course ? `/lessons?subject=${course}` : '/lessons'
-  const navigate = useNavigate()
-  const goBack = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/')
-  }
   const titleUnderlined = loc.pathname === '/study' && !!course
   return <div className={'app-shell academy' + (drawerOpen ? ' nav-open' : '')} data-layout={mobile ? 'compact' : 'wide'} data-reduced={reduced}>
     <button type="button" className="mobile-nav-backdrop" aria-label="关闭侧栏" inert={!drawerOpen} onClick={() => setMenuOpen(false)} />
@@ -330,7 +333,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
         {mobile && <button ref={menuButtonRef} aria-label="打开导航" aria-controls="app-sidebar" aria-expanded={drawerOpen} onClick={()=>setMenuOpen(true)}><NavIcon name="menu" /></button>}
         {loc.pathname === '/dictation' && <Link to={dictationBackHref} className="academy-back-link" aria-label="返回单词表" title="返回单词表"><span aria-hidden="true">←</span>返回单词表</Link>}
         {loc.pathname.startsWith('/lessons/') && <Link to={lessonBackHref} className="academy-back-link" aria-label="返回全部课程" title="返回全部课程"><span aria-hidden="true">←</span>全部课程</Link>}
-        {loc.pathname === '/wrongbook' && <button type="button" className="academy-back-link" aria-label="返回上一页" title="返回上一页" onClick={goBack}><span aria-hidden="true">←</span>返回</button>}
+        {loc.pathname === '/wrongbook' && <Link to={wrongbookBackHref} className="academy-back-link" aria-label={appBackHref && wrongbookBackHref !== '/' ? '返回上一页' : '返回首页'} title={appBackHref && wrongbookBackHref !== '/' ? '返回上一页' : '返回首页'}><span aria-hidden="true">←</span>{appBackHref && wrongbookBackHref !== '/' ? '返回上一页' : '返回首页'}</Link>}
         <div className="academy-title"><span>{caption}</span><h1>{course ? <Link to={studyUrl(course)} data-current={titleUnderlined ? 'true' : undefined} aria-current={titleUnderlined ? 'page' : undefined}>{title}</Link> : title}</h1></div>
         {course ? <nav aria-label="学科功能" className="academy-tabs">{tabs.map(([path,icon,label])=>
           <Link key={path} to={path+'?subject='+course} aria-current={!titleUnderlined && onTab===path ? 'page' : undefined}><NavIcon name={icon}/>{label}</Link>)}</nav> :
