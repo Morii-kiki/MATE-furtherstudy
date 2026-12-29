@@ -26,6 +26,18 @@ const cues: Record<LessonVisualKind, string[][]> = {
     ['问题换成 main library，不能直接抄自习室的时间。', 'earlier than 表示自习室早 30 分钟：7:30 + 30 分钟。', '主图书馆 8:00 a.m. 开门。先建立比较关系，再计算。'],
     ['定位 book a seat，找到预订的完整截止条件。', 'by 表示不晚于；the previous day 表示前一天。', '前一天晚上 8 点前。只看 8 p.m. 会漏掉日期限定。'],
   ],
+  'classical-words': [
+    ['先读整句，暂时不要逐字翻译。', '找出「故」和「新」，它们是相对的。', '「故」在这里指学过的知识。'],
+    ['看到「之」，先问它替代了什么。', '「之」在动词「习」后面，指前面的内容。', '把原词带回：学过的内容。'],
+    ['把「而」换成“却”或“然后”读一遍。', '前后是“别人不了解”与“自己不生气”的反差。', '所以「而」表示转折，译作“却”。'],
+    ['把代词先换成前文出现的人或物。', '「其」指他们的，「之」指别人的优点。', '连成完整句子，就是选择别人的优点来学习。'],
+  ],
+  'classical-syntax': [
+    ['先找“有”的宾语在哪里。', '“何陋”是“有”的宾语，却放到了动词前面。', '“之”是宾语前置的标志，还原为“有何陋”。'],
+    ['看到“妻子”“绝境”，先别按今义理解。', '“妻子”是妻子和儿女，“绝境”是与外界隔绝的地方。', '把古今不同的词放回上下文，再翻译。'],
+    ['“交通”能不能理解成今天的运输往来？', '这里说田间小路彼此交错相通。', '“无论”也不是“不管”，而是“更不必说”。'],
+    ['先找句子里的关键动作和结果。', '“不积跬步”与“无以至千里”是前因后果。', '归纳文意时，要选同时符合前因和后果的概括。'],
+  ],
 }
 
 export function TeachingCue({ kind, step, progress }: { kind: LessonVisualKind; step: number; progress: number }) {
@@ -53,12 +65,24 @@ export function LessonTranscript({ narration }: { narration: string }) {
 }
 
 export function LessonArtwork({ kind }: { kind: LessonVisualKind }) {
-  return <div className={`lesson-artwork lesson-artwork-${kind}`} aria-hidden="true">
-    <span className="lesson-artwork-kicker">{kind === 'domain' || kind === 'derivative' ? '把抽象概念，看明白' : '把解题思路，拆开看'}</span>
+  const classical = kind === 'classical-words' || kind === 'classical-syntax'
+  const kicker = kind === 'classical-words' ? '把文言字词，放回句子' : kind === 'classical-syntax' ? '把文言句式，先还原再翻译' : kind === 'domain' || kind === 'derivative' ? '把抽象概念，看明白' : '把解题思路，拆开看'
+  return <div className={`lesson-artwork lesson-artwork-${kind}`} aria-hidden="true" style={classical ? { background: 'radial-gradient(ellipse at 90% 0,#5b6f4f,transparent 65%),#24352f' } : undefined}>
+    <span className="lesson-artwork-kicker">{kicker}</span>
     {kind === 'domain' && <><div className="lesson-art-formula">f(x) = <span className="lesson-fraction"><span>√(x − 1)</span><span>x − 2</span></span></div><svg viewBox="0 0 360 70"><path d="M20 35H340" stroke="#879bb8"/><path d="M100 35H330" stroke="#6ee7b7" strokeWidth="7" strokeLinecap="round"/><circle cx="100" cy="35" r="7" fill="#6ee7b7"/><circle cx="195" cy="35" r="8" fill="#142844" stroke="#fda4af" strokeWidth="3"/><text x="100" y="62" textAnchor="middle" fill="#cbd5e1">1</text><text x="195" y="62" textAnchor="middle" fill="#fda4af">2</text></svg></>}
     {kind === 'derivative' && <><div className="lesson-art-formula">距离更近，变化更清晰。</div><svg viewBox="0 0 360 100"><path d="M30 80H330M65 94V5" stroke="#879bb8"/><path d="M75 78Q195 84 275 8" stroke="#93c5fd" strokeWidth="3" fill="none"/><path d="M135 89L285 17" stroke="#6ee7b7" strokeWidth="2"/><circle cx="183" cy="66" r="5" fill="white"/><circle cx="255" cy="31" r="5" fill="#6ee7b7"/><text x="87" y="25" fill="#cbd5e1">y = x²</text></svg></>}
     {kind === 'syntax' && <div className="lesson-art-sentence"><span>The students<small>谁 · 主语</small></span><span>prepared<small>做什么 · 谓语</small></span><span>a presentation.<small>宾语</small></span></div>}
     {kind === 'reading' && <div className="lesson-art-reading"><span>When does the room open?</span><p>The room opens at <mark>7:30 a.m.</mark></p><small>问题关键词 → 原文证据 → 答案</small></div>}
+    {kind === 'classical-words' && <div className="mt-5">
+      <p className="text-[11px] font-semibold tracking-[.16em] text-amber-200">文言实词 · 代词 · 虚词</p>
+      <p className="mt-2 text-[25px] font-semibold leading-relaxed text-white" style={{ fontFamily: "STSong, SimSun, 'Songti SC', serif" }}>温<mark className="rounded bg-amber-200 px-1 text-slate-900">故</mark>而知<mark className="rounded bg-amber-200 px-1 text-slate-900">新</mark></p>
+      <p className="mt-2 text-xs leading-5 text-slate-300">把词放回句子，先找相对词与前文对象。</p>
+    </div>}
+    {kind === 'classical-syntax' && <div className="mt-5">
+      <p className="text-[11px] font-semibold tracking-[.16em] text-amber-200">文言句式 · 古今异义</p>
+      <p className="mt-2 text-[24px] font-semibold leading-relaxed text-white" style={{ fontFamily: "STSong, SimSun, 'Songti SC', serif" }}><span className="text-amber-200">何陋</span>之有 <span className="text-slate-400">→</span> 有<span className="text-amber-200">何陋</span></p>
+      <p className="mt-2 text-xs leading-5 text-slate-300">先还原宾语位置，再把古今异义词放回上下文。</p>
+    </div>}
     <span className="lesson-art-play">↗ 分步互动讲解</span>
   </div>
 }

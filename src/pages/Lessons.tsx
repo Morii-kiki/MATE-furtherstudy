@@ -1,4 +1,4 @@
-import { nextLessonFor } from '../utils/studyGuide'
+import { selectedCourse } from '../utils/courses'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useParams, useLocation } from 'react-router-dom'
@@ -8,11 +8,13 @@ import NarratedLessonVideo from '../components/lesson/NarratedLessonVideo'
 import { useLessonMotion } from '../components/lesson/useLessonMotion'
 import '../components/lesson/lessons.css'
 import { LESSON_UNITS, getLessonUnit, type LessonQuestion, type LessonUnit } from '../data/lessonUnits'
-import { getLessonVideo } from '../data/lessonVideos'
+import { getLessonVideo, LESSON_VOICE_OPTIONS, type LessonVoiceId } from '../data/lessonVideos'
+import { getChineseSceneNarration, hasChineseLessonNarration, resolveChineseNarrationVoice } from '../data/chineseLessonNarration'
 import { db } from '../db/db'
-import type { LessonAttempt, LessonProgress, Subject } from '../db/types'
+import type { Course, LessonAttempt, LessonProgress } from '../db/types'
 import { getSyncStatus, isLoggedIn, SYNC_CHANGED_EVENT } from '../utils/sync'
 import { beginNextIndependentRound, finalizeIndependentRound, recordLessonAttempt, recordLessonReview, saveLessonProgress } from '../utils/lessonProgress'
+import { saveLessonVoice, savedLessonVoice } from '../utils/lessonVoice'
 import { useAppStore } from '../store/appStore'
 import { parseVolunteerGoal } from '../utils/volunteerGoal'
 import { isMathTrackCategory } from '../utils/learningPath'
@@ -26,7 +28,12 @@ const SCENE_DURATION = 6500
 // Teaching diagrams do not need a full-page React render on every 120 Hz frame.
 // Elapsed time still determines playback, so frame limiting does not change speed.
 const PLAYBACK_FRAME_INTERVAL = 1000 / 30
-const SUBJECT_LABEL: Record<Subject, string> = { math: '高等数学', english: '英语' }
+const NARRATION_VOICES = LESSON_VOICE_OPTIONS.filter((option) => option.id !== 'original')
+const SUBJECT_LABEL: Record<Course, string> = { math: '高等数学', english: '英语', chinese: '语文' }
+const SUBJECT_BADGE: Record<Course, string> = { math: 'bg-blue-50 text-blue-700', english: 'bg-emerald-50 text-emerald-700', chinese: 'bg-amber-50 text-amber-800' }
+const SUBJECT_EYEBROW: Record<Course, string> = { math: 'text-blue-600', english: 'text-blue-600', chinese: 'text-amber-700' }
+const HERO_TEXT: Record<Course, string> = { math: 'text-blue-700', english: 'text-blue-700', chinese: 'text-amber-800' }
+const HERO_BORDER: Record<Course, string> = { math: 'border-blue-200 bg-linear-to-r from-blue-50 to-white', english: 'border-blue-200 bg-linear-to-r from-blue-50 to-white', chinese: 'border-amber-200 bg-linear-to-r from-amber-50 to-white' }
 const formatDate = (value: number) => new Date(value).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
 const firstAttempt = (attempts: LessonAttempt[], exerciseId: string, kind: AnswerKind, round?: number) => attempts.filter((attempt) => attempt.exerciseId === exerciseId && attempt.kind === kind && attempt.contentVersion === 'lesson-content-v1' && (round === undefined || (attempt.round ?? 1) === round)).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0]
 
@@ -51,22 +58,21 @@ function statusLabel(progress?: LessonProgress) {
 }
 
 function CourseCard({ lesson, progress }: { lesson: LessonUnit; progress?: LessonProgress }) {
-  const color = lesson.subject === 'math' ? 'blue' : 'emerald'
   const video = getLessonVideo(lesson.id)
   const isDue = progress?.status === 'awaiting-review' && !!progress.nextReviewAt && progress.nextReviewAt <= Date.now()
   return <Link to={`/lessons/${lesson.id}`} className="group lesson-course-card">
     {video ? <div className="lesson-video-course-cover"><img src={video.poster} alt="" loading="lazy" decoding="async" /><span>中文配音 · 视频讲解</span></div> : <LessonArtwork kind={lesson.scenes[0].visual.kind} />}
     <div className="lesson-card-body">
-    <div className="flex items-start justify-between gap-3"><span className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${color === 'blue' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}`}>{SUBJECT_LABEL[lesson.subject]}</span><span className={`rounded-lg px-2.5 py-1 text-xs ${isDue ? 'bg-amber-100 font-semibold text-amber-800' : 'bg-slate-100 text-slate-500'}`}>{statusLabel(progress)}</span></div>
+    <div className="flex items-start justify-between gap-3"><span className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${SUBJECT_BADGE[lesson.subject]}`}>{SUBJECT_LABEL[lesson.subject]}</span><span className={`rounded-lg px-2.5 py-1 text-xs ${isDue ? 'bg-amber-100 font-semibold text-amber-800' : 'bg-slate-100 text-slate-500'}`}>{statusLabel(progress)}</span></div>
     <h3 className="mt-5 text-lg font-bold leading-7 text-slate-950">{lesson.title}</h3><p className="mt-1 text-sm text-slate-500">{lesson.subtitle}</p>
     <p className="mt-4 text-sm leading-6 text-slate-700">{lesson.objective}</p>
-    <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500"><span>约 {lesson.estimatedMinutes} 分钟 · {video ? '中文配音视频' : `${lesson.scenes.length} 段演示`} · 3 道小练</span><span className="shrink-0 font-semibold text-blue-600 group-hover:text-blue-700">{progress ? '继续学习 →' : '开始讲课 →'}</span></div>
+    <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500"><span>约 {lesson.estimatedMinutes} 分钟 · {video ? '中文配音视频' : hasChineseLessonNarration(lesson.id) ? `${lesson.scenes.length} 段语音讲解` : `${lesson.scenes.length} 段演示`} · ${lesson.scenes.filter((scene) => scene.checkpoint).length} 道小练</span><span className="shrink-0 font-semibold text-blue-600 group-hover:text-blue-700">{progress ? '继续学习 →' : '开始讲课 →'}</span></div>
     </div>
   </Link>
 }
 
 export function LessonsHome() {
-  const subject = new URLSearchParams(useLocation().search).get('subject') === 'math' ? 'math' : 'english'
+  const subject = selectedCourse(useLocation().search) || 'english'
   const settings = useAppStore((state) => state.settings)
   const category = parseVolunteerGoal(settings.volunteerGoalV1).category
   const outsideMathTrack = !!category && !isMathTrackCategory(category)
@@ -74,10 +80,16 @@ export function LessonsHome() {
   const progress = useMemo(() => new Map(rows.map((row) => [row.lessonId, row])), [rows])
   const math = LESSON_UNITS.filter((lesson) => lesson.subject === 'math')
   const english = LESSON_UNITS.filter((lesson) => lesson.subject === 'english')
-  const availableLessons = subject==='math' ? math : english
+  const chinese = LESSON_UNITS.filter((lesson) => lesson.subject === 'chinese')
+  const availableLessons = subject==='math' ? math : subject==='chinese' ? chinese : english
   const due = rows.filter((row) => availableLessons.some((lesson) => lesson.id === row.lessonId) && (row.status === 'awaiting-review' || row.status === 'needs-practice' && !!row.independentPassedAt) && !!row.nextReviewAt && row.nextReviewAt <= Date.now())
-  const next = nextLessonFor(rows, !outsideMathTrack)
-  const nextLesson = availableLessons.find(lesson=>due.some(p=>p.lessonId===lesson.id)) ?? availableLessons.find(lesson=>lesson.id===next.lesson.id) ?? availableLessons.find(lesson=>!progress.has(lesson.id)) ?? availableLessons[0]
+  const nextLesson = availableLessons.find((lesson) => due.some((row) => row.lessonId === lesson.id))
+    ?? availableLessons.find((lesson) => {
+      const row = progress.get(lesson.id)
+      return row?.status === 'in-progress' || (row?.status === 'needs-practice' && !row.independentPassedAt)
+    })
+    ?? availableLessons.find((lesson) => !progress.has(lesson.id))
+    ?? availableLessons[0]
   const nextProgress = progress.get(nextLesson.id)
   const nextAction=!isLoggedIn()?'预览讲解': nextProgress ? '继续学习':'开始学习'
   return <div className="lesson-home mx-auto max-w-6xl space-y-6 px-4 py-5 sm:px-8 sm:py-8">
@@ -86,23 +98,24 @@ export function LessonsHome() {
         <h1 className="text-2xl font-bold tracking-tight text-slate-950">跟着学</h1>
 
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-linear-to-r from-blue-50 to-white p-5 sm:p-6">
+      <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 sm:p-6 ${HERO_BORDER[nextLesson.subject]}`}>
         <div className="min-w-0 flex-1 basis-64">
-          <p className="text-xs font-semibold text-blue-700">{SUBJECT_LABEL[nextLesson.subject]} · {statusLabel(nextProgress)} · 约 {nextLesson.estimatedMinutes} 分钟</p>
+          <p className={`text-xs font-semibold ${HERO_TEXT[nextLesson.subject]}`}>{SUBJECT_LABEL[nextLesson.subject]} · {statusLabel(nextProgress)} · 约 {nextLesson.estimatedMinutes} 分钟</p>
           <h2 className="mt-2 text-lg font-bold text-slate-950 sm:text-xl">{nextLesson.title}</h2>
           <p className="mt-1 text-sm leading-6 text-slate-600">{nextLesson.objective}</p>
         </div>
         <Link className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white hover:bg-blue-700" to={`/lessons/${nextLesson.id}`}>{nextAction} →</Link>
       </div>
-      {(!isLoggedIn() || !category) && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-6 text-slate-600">
+      {(!isLoggedIn() || (subject==='math' && !category)) && <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm leading-6 text-slate-600">
         {!isLoggedIn() && <span>访客可看讲解，<Link className="font-medium text-blue-700" to="/login">登录</Link>后可答题并同步进度。</span>}
-        {!category && <Link className="text-blue-700" to="/volunteer-goal">确认是否考高数 →</Link>}
+        {subject==='math' && !category && <Link className="text-blue-700" to="/volunteer-goal">确认是否考高数 →</Link>}
       </div>}
     </header>
     {outsideMathTrack && subject==='math' && <p>你的升学类别不要求高数。<Link to="/study?subject=chinese">进入语文 →</Link></p>}
     {due.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4"><div><div className="font-semibold text-amber-900">今天有 {due.length} 节课到了复测时间</div><p className="mt-1 text-sm text-amber-800">用没做过的新题检查几天后是否仍会，不重复播放就算掌握。</p></div><Link to={`/lessons/${due[0].lessonId}`} className="rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white">进入复测 →</Link></div>}
-    {subject==='math' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-blue-600">MATH</div><h2 className="mt-1 text-xl font-bold text-slate-950">高数 · 看见概念怎么变化</h2></div><span className="text-xs text-slate-400">2 节课</span></div><div className="grid gap-4 md:grid-cols-2">{math.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div><p className="mt-3 text-xs leading-5 text-slate-500">学习导数前，建议先掌握函数和极限。</p></section>}
-    {subject==='english' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-emerald-600">ENGLISH</div><h2 className="mt-1 text-xl font-bold text-slate-950">英语 · 先抓主干，再找证据</h2></div><span className="text-xs text-slate-400">2 节课</span></div><div className="grid gap-4 md:grid-cols-2">{english.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div></section>}
+    {subject==='math' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-blue-600">MATH</div><h2 className="mt-1 text-xl font-bold text-slate-950">高数 · 看见概念怎么变化</h2></div><span className="text-xs text-slate-400">{math.length} 节课</span></div><div className="grid gap-4 md:grid-cols-2">{math.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div><p className="mt-3 text-xs leading-5 text-slate-500">学习导数前，建议先掌握函数和极限。</p></section>}
+    {subject==='english' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-emerald-600">ENGLISH</div><h2 className="mt-1 text-xl font-bold text-slate-950">英语 · 先抓主干，再找证据</h2></div><span className="text-xs text-slate-400">{english.length} 节课</span></div><div className="grid gap-4 md:grid-cols-2">{english.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div></section>}
+    {subject==='chinese' && <section><div className="mb-4 flex items-end justify-between gap-4"><div><div className="text-xs font-semibold uppercase tracking-[0.15em] text-amber-700">CHINESE</div><h2 className="mt-1 text-xl font-bold text-slate-950">语文 · 先读懂字词，再读懂文章</h2></div><span className="text-xs text-slate-400">{chinese.length} 节课</span></div><div className="grid gap-4 md:grid-cols-2">{chinese.map((lesson) => <CourseCard key={lesson.id} lesson={lesson} progress={progress.get(lesson.id)} />)}</div><p className="mt-3 text-xs leading-5 text-slate-500">先掌握实词、代词和虚词，再读特殊句式与古今异义。</p></section>}
 
   </div>
 }
@@ -124,6 +137,8 @@ export function LessonPlayer() {
 
 function LessonPreview({ lesson }: { lesson: LessonUnit }) {
   const video = getLessonVideo(lesson.id)
+  const previewVoice = resolveChineseNarrationVoice(savedLessonVoice())
+  const previewVoiceLabel = LESSON_VOICE_OPTIONS.find((option) => option.id === previewVoice)?.label
   return <section className="mx-auto max-w-4xl space-y-4 px-4 py-6 sm:px-8">
     <h1 className="text-xl font-bold text-slate-950">{lesson.title}</h1>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 px-4 py-3 text-sm text-slate-700">
@@ -137,11 +152,18 @@ function LessonPreview({ lesson }: { lesson: LessonUnit }) {
     </video>}
     <details className="rounded-xl border border-slate-200 bg-white p-4" open={!video}>
       <summary className="cursor-pointer font-medium text-slate-800">图文讲解</summary>
-      {lesson.scenes.map(scene => <div key={scene.id} className="mt-5 space-y-3">
-        <h2 className="font-semibold">{scene.title}</h2>
-        <p className="text-sm leading-6 text-slate-600">{scene.narration}</p>
-        <SceneVisual kind={scene.visual.kind} step={scene.visual.step} progress={1} reducedMotion />
-      </div>)}
+      {lesson.scenes.map((scene) => {
+        const narration = getChineseSceneNarration(lesson.id, scene.id, previewVoice)
+        return <div key={scene.id} className="mt-5 space-y-3">
+          <h2 className="font-semibold">{scene.title}</h2>
+          <p className="text-sm leading-6 text-slate-600">{scene.narration}</p>
+          {narration && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+            <span className="text-xs font-semibold text-amber-800">语音讲解{previewVoiceLabel ? ` · ${previewVoiceLabel}` : ''}</span>
+            <audio controls preload="none" src={narration.src} aria-label={`${scene.title} · 语音讲解`} className="h-10 w-full max-w-md" />
+          </div>}
+          <SceneVisual kind={scene.visual.kind} step={scene.visual.step} progress={1} reducedMotion />
+        </div>
+      })}
     </details>
   </section>
 }
@@ -159,6 +181,8 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
   const initialized = useRef(false)
   const reviewSubmitting = useRef(false)
   const observedProgress = useRef('')
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const playbackRef = useRef(0)
   const [phase, setPhase] = useState<Phase>('scenes')
   const [teachingMode, setTeachingMode] = useState<'video' | 'steps'>(narratedVideo ? 'video' : 'steps')
   const [sceneIndex, setSceneIndex] = useState(0)
@@ -166,6 +190,8 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
   const [playback, setPlayback] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [voice, setVoice] = useState<LessonVoiceId>(savedLessonVoice)
+  const [audioError, setAudioError] = useState(false)
   const [selected, setSelected] = useState('')
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [replayMode, setReplayMode] = useState(false)
@@ -176,6 +202,9 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
   const round = saved?.independentRound ?? 1
   const independent = lesson.independent.slice((round - 1) * 3, round * 3)
   const scene = lesson.scenes[sceneIndex]
+  const narration = getChineseSceneNarration(lesson.id, scene.id, voice)
+  const sceneDurationMs = narration ? Math.max(1000, narration.duration * 1000) : SCENE_DURATION
+  playbackRef.current = playback
   const currentQuestion = phase === 'scenes' ? scene.checkpoint : phase === 'independent' ? independent[questionIndex] : phase === 'review' ? lesson.review.find((item) => item.id === reviewQuestionId) : undefined
 
   useEffect(() => {
@@ -226,7 +255,7 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
       if (previousCommit === null) previousCommit = time
       const elapsed = time - previousCommit
       if (elapsed >= PLAYBACK_FRAME_INTERVAL) {
-        setPlayback((value) => Math.min(1, value + elapsed * speed / SCENE_DURATION))
+        setPlayback((value) => Math.min(1, value + elapsed * speed / sceneDurationMs))
         previousCommit = time
       }
       frame = requestAnimationFrame(tick)
@@ -242,9 +271,25 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
       cancelAnimationFrame(frame)
       document.removeEventListener('visibilitychange', pauseWhenHidden)
     }
-  }, [playing, speed, reducedMotion, phase, sceneIndex])
+  }, [playing, speed, reducedMotion, phase, sceneIndex, sceneDurationMs])
   useEffect(() => { if (playback >= 1) setPlaying(false) }, [playback])
   useEffect(() => { if (reducedMotion) setPlaying(false) }, [reducedMotion])
+  useEffect(() => { setAudioError(false) }, [sceneIndex, voice, phase])
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio || !narration) return
+    audio.playbackRate = speed
+    if (!playing || phase !== 'scenes' || reducedMotion) {
+      audio.pause()
+      return
+    }
+    const target = Math.max(0, Math.min(narration.duration, playbackRef.current * narration.duration))
+    try {
+      if (Math.abs(audio.currentTime - target) > 0.3) audio.currentTime = target
+    } catch { /* metadata may still be loading */ }
+    void audio.play().catch(() => setAudioError(true))
+  }, [playing, phase, sceneIndex, voice, speed, reducedMotion, narration?.src, narration?.duration])
+  useEffect(() => () => { audioRef.current?.pause() }, [])
 
   const resetAnswer = () => { setSelected(''); setFeedback(null); setError('') }
   const openScene = async (index: number, mode: 'video' | 'steps' = 'steps') => {
@@ -347,7 +392,7 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
   const canReview = !!saved?.independentPassedAt && !!saved.nextReviewAt && saved.nextReviewAt <= Date.now() && (saved.status === 'awaiting-review' || saved.status === 'needs-practice')
   return <div className="lesson-player mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-8 sm:py-8">
     <div className="flex justify-end text-xs"><span className={`${sync.phase === 'saved' ? 'text-emerald-700' : sync.phase === 'conflict' || sync.phase === 'error' ? 'text-rose-700' : 'text-amber-700'}`}>{sync.message}</span></div>
-    <header><div className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">{SUBJECT_LABEL[lesson.subject]} · {lesson.subtitle}</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{lesson.title}</h1><p className="mt-2 text-sm leading-6 text-slate-600">本课目标：{lesson.objective}</p><div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500"><span className="rounded-md bg-slate-100 px-2 py-1">约 {lesson.estimatedMinutes} 分钟</span>{lesson.prerequisites.map((prerequisite) => <span key={prerequisite} className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">先会：{prerequisite}</span>)}</div></header>
+    <header><div className={`text-xs font-semibold uppercase tracking-[0.16em] ${SUBJECT_EYEBROW[lesson.subject]}`}>{SUBJECT_LABEL[lesson.subject]} · {lesson.subtitle}</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{lesson.title}</h1><p className="mt-2 text-sm leading-6 text-slate-600">本课目标：{lesson.objective}</p><div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500"><span className="rounded-md bg-slate-100 px-2 py-1">约 {lesson.estimatedMinutes} 分钟</span>{lesson.prerequisites.map((prerequisite) => <span key={prerequisite} className={`rounded-md px-2 py-1 ${lesson.subject === 'chinese' ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-700'}`}>先会：{prerequisite}</span>)}</div></header>
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_250px]">
       <div ref={contentRef} className="lesson-content min-w-0 space-y-5" data-motion-state="idle" data-phase={phase} aria-busy={viewBusy}>
         {phase === 'scenes' && <>
@@ -361,9 +406,10 @@ function LessonPlayerInner({ lesson }: { lesson: LessonUnit }) {
             onOpenSteps={() => setTeachingMode('steps')}
           /> : <>
           {replayMode && <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">回看模式：动画和讲解可重放，已结算的独立练习与复测不会被重写。</div>}
+          {narration && <audio ref={audioRef} src={narration.src} preload="metadata" onError={() => setAudioError(true)} onPlay={() => setAudioError(false)} className="hidden" />}
           <section className="lesson-stage" aria-label="互动讲解台" data-scene-id={scene.id}>
             <div className="lesson-stage-heading"><div><div className="lesson-eyebrow">场景 {sceneIndex + 1} / {lesson.scenes.length} · 分步讲解</div><h2>{scene.title}</h2></div><span className="lesson-stage-index" aria-hidden="true">{String(sceneIndex + 1).padStart(2, '0')}</span></div>
-            <div className="lesson-transport"><div className="flex flex-wrap items-center gap-2"><button onClick={() => setPlaying(!playing)} disabled={reducedMotion || playback >= 1} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-45">{playing ? '暂停' : '播放'}</button><button onClick={() => { setPlaying(false); setPlayback(Math.max(0, playback - 0.25)) }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">← 单步</button><button onClick={() => { setPlaying(false); setPlayback(Math.min(1, playback + 0.25)) }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">单步 →</button><button onClick={() => { setPlaying(false); setPlayback(0); resetAnswer() }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">回放</button><label className="ml-auto flex items-center gap-1 text-xs text-slate-500">速度 <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))} className="rounded-md border border-slate-300 px-2 py-1 text-xs"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.5">1.5×</option></select></label></div><input type="range" min="0" max="100" value={Math.round(playback * 100)} onChange={(event) => { setPlaying(false); setPlayback(Number(event.target.value) / 100) }} aria-label="动画时间轴" className="mt-3 w-full accent-blue-600" /><div className="mt-1 flex justify-between text-[11px] text-slate-400"><span>开始</span><span>{Math.round(playback * 100)}%</span><span>结束</span></div><p className="lesson-stage-note">{reducedMotion ? '低动态模式：使用单步或时间轴阅读每一步。' : '点击播放观察变化；随时暂停思考，或用单步慢慢看。演示为无声讲解。'}</p></div>
+            <div className="lesson-transport"><div className="flex flex-wrap items-center gap-2"><button onClick={() => setPlaying(!playing)} disabled={reducedMotion || playback >= 1} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-45">{playing ? '暂停' : '播放'}</button><button onClick={() => { setPlaying(false); setPlayback(Math.max(0, playback - 0.25)) }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">← 单步</button><button onClick={() => { setPlaying(false); setPlayback(Math.min(1, playback + 0.25)) }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">单步 →</button><button onClick={() => { setPlaying(false); setPlayback(0); resetAnswer() }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700">回放</button><div className="ml-auto flex flex-wrap items-center gap-2">{narration && <label className="flex items-center gap-1 text-xs text-slate-500">讲解声音 <select aria-label="讲解配音声音" value={resolveChineseNarrationVoice(voice)} onChange={(event) => { const next = event.target.value as LessonVoiceId; setVoice(next); saveLessonVoice(next) }} className="rounded-md border border-slate-300 px-2 py-1 text-xs">{NARRATION_VOICES.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>}<label className="flex items-center gap-1 text-xs text-slate-500">速度 <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))} className="rounded-md border border-slate-300 px-2 py-1 text-xs"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.5">1.5×</option></select></label></div></div><input type="range" min="0" max="100" value={Math.round(playback * 100)} onChange={(event) => { setPlaying(false); setPlayback(Number(event.target.value) / 100) }} aria-label="动画时间轴" className="mt-3 w-full accent-blue-600" /><div className="mt-1 flex justify-between text-[11px] text-slate-400"><span>开始</span><span>{Math.round(playback * 100)}%</span><span>结束</span></div><p className="lesson-stage-note">{reducedMotion ? '低动态模式：使用单步或时间轴阅读每一步。' : narration ? '点击播放会同步语音讲解；可暂停、单步或拖动时间轴回看。' : '点击播放观察变化；随时暂停思考，或用单步慢慢看。演示为无声讲解。'}</p>{audioError && <p role="alert" className="mt-2 text-xs text-rose-600">语音暂时没有加载成功，动画仍可继续；请刷新后重试。</p>}</div>
             <SceneVisual kind={scene.visual.kind} step={scene.visual.step} progress={playback} reducedMotion={reducedMotion} />
             <TeachingCue kind={scene.visual.kind} step={scene.visual.step} progress={playback} />
             <LessonTranscript key={scene.id} narration={scene.narration} />

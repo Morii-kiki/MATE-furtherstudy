@@ -16,9 +16,11 @@ import { getMasteryScore, isStableQuestion, masteryLabel, scheduleWrongReview } 
 import { unlockAchievement } from '../utils/achievements'
 import { todayStr } from '../utils/date'
 import { loadPublishedQuestionBank } from '../data/questions'
+import { units as studyUnits } from '../data/studyUnits'
 
-type View = 'today' | 'library' | 'insights'
+type View = 'today' | 'library' | 'insights' | 'report'
 type LibraryFilter = 'all' | 'due' | 'weak' | 'stable'
+const QUESTION_TYPE_LABELS: Record<NonNullable<WrongQuestion['questionType']>, string> = { single: '选择题', blank: '填空题', judge: '判断题' }
 
 interface SessionResult {
   question: WrongQuestion
@@ -27,6 +29,16 @@ interface SessionResult {
   masteryBefore: number
   masteryAfter: number
   intervalDays: number
+}
+
+interface CategoryReport {
+  subject: Subject
+  label: string
+  questions: WrongQuestion[]
+  wrongTotal: number
+  weakCount: number
+  dueCount: number
+  mastery: number
 }
 
 const DAY = 24 * 3600 * 1000
@@ -61,6 +73,17 @@ function MasteryBar({ question, compact = false }: { question: WrongQuestion; co
 
 function SubjectMark({ subject }: { subject: Subject }) {
   return <span className={clsx('inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold', subjectMeta[subject].color)}>{subject === 'english' ? 'EN' : subject === 'math' ? '数' : '文'}</span>
+}
+
+function questionCategory(question: WrongQuestion) {
+  const academy = question.sourceId ? /^academy-(chinese|math|english)-(.+)-(initial|delayed|test)$/.exec(question.sourceId) : null
+  if (academy) {
+    const title = studyUnits[academy[1] as Subject].steps.find((step) => step.id === academy[2])?.title
+    if (title) return title
+  }
+  const tag = question.tag?.trim()
+  if (tag) return tag
+  return question.questionType ? QUESTION_TYPE_LABELS[question.questionType] : '未分类'
 }
 
 export default function WrongBook() {
@@ -116,6 +139,34 @@ export default function WrongBook() {
   const weakQuestions = [...wrongQuestions]
     .filter((question) => !isStableQuestion(question))
     .sort((a, b) => getMasteryScore(a) - getMasteryScore(b) || (b.lapseCount ?? b.wrongCount) - (a.lapseCount ?? a.wrongCount))
+  const reportCategories = useMemo<CategoryReport[]>(() => {
+    const groups = new Map<string, { subject: Subject; label: string; questions: WrongQuestion[] }>()
+    for (const question of wrongQuestions) {
+      const label = questionCategory(question)
+      const key = `${question.subject}::${label}`
+      const group = groups.get(key) ?? { subject: question.subject, label, questions: [] }
+      group.questions.push(question)
+      groups.set(key, group)
+    }
+    return [...groups.values()]
+      .map((group) => {
+        const masteryTotal = group.questions.reduce((sum, question) => sum + getMasteryScore(question), 0)
+        return {
+          ...group,
+          questions: [...group.questions].sort((a, b) => getMasteryScore(a) - getMasteryScore(b) || b.wrongCount - a.wrongCount),
+          wrongTotal: group.questions.reduce((sum, question) => sum + question.wrongCount, 0),
+          weakCount: group.questions.filter((question) => getMasteryScore(question) < 55).length,
+          dueCount: group.questions.filter((question) => question.nextReviewAt <= now).length,
+          mastery: group.questions.length ? Math.round(masteryTotal / group.questions.length) : 0,
+        }
+      })
+      .sort((a, b) => b.weakCount - a.weakCount || b.wrongTotal - a.wrongTotal || a.mastery - b.mastery || b.questions.length - a.questions.length)
+  }, [wrongQuestions, now])
+  const reportSubjects = courses.filter((subject) => reportCategories.some((category) => category.subject === subject))
+  const reportWrongTotal = wrongQuestions.reduce((sum, question) => sum + question.wrongCount, 0)
+  const reportWeakTotal = wrongQuestions.filter((question) => getMasteryScore(question) < 55).length
+  const reportDueTotal = wrongQuestions.filter((question) => question.nextReviewAt <= now).length
+  const reportMastery = wrongQuestions.length ? Math.round(wrongQuestions.reduce((sum, question) => sum + getMasteryScore(question), 0) / wrongQuestions.length) : 0
   const weekReviews = reviews.filter((review) => review.reviewedAt >= weekStart)
   const todayReviews = reviews.filter((review) => review.reviewedAt >= todayStart)
   const week = reviewRate(weekReviews.filter(review => review.evidence === 'choice'))
@@ -359,7 +410,7 @@ export default function WrongBook() {
             <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-300">Review complete</p><h1 className="mt-2 text-3xl font-bold tracking-[-0.03em]">这轮复习有结果了</h1><p className="mt-2 text-sm leading-6 text-slate-300">{again.length ? `仍有 ${again.length} 道题需要重新学习，系统已安排明天再次出现。` : '没有遗留的完全不会题，继续按计划复习即可。'}</p><div className="mt-6 grid max-w-xl grid-cols-3 gap-3">{[['自评会做', mastered.length, 'text-emerald-300'], ['仍模糊', hard.length, 'text-amber-300'], ['需重学', again.length, 'text-rose-300']].map(([label, value, tone]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3"><strong className={clsx('block text-2xl tabular-nums', tone)}>{value}</strong><span className="text-[11px] text-slate-400">{label}</span></div>)}</div></div>
           </div>
         </section>
-        <div className="flex flex-wrap gap-3"><Button onClick={() => { setSummary(null); setView('today') }} size="lg">返回今日复习</Button>{again.length > 0 && <Button onClick={() => startSession(again.map((result) => result.question))} variant="danger" size="lg">立即重练薄弱题</Button>}<button onClick={() => { setSummary(null); setView('insights') }} className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50">查看效果分析</button></div>
+        <div className="flex flex-wrap gap-3"><Button onClick={() => { setSummary(null); setView('today') }} size="lg">返回今日复习</Button>{again.length > 0 && <Button onClick={() => startSession(again.map((result) => result.question))} variant="danger" size="lg">立即重练薄弱题</Button>}<button onClick={() => { setSummary(null); setView('insights') }} className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50">查看效果分析</button><button onClick={() => { setSummary(null); setView('report') }} className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50">查看错题分类报告</button></div>
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]"><div className="border-b border-slate-100 px-6 py-4"><h2 className="font-semibold text-slate-950">本轮复习明细</h2><p className="mt-1 text-xs text-slate-400">每道题的掌握度变化和下次复习安排。</p></div><div className="divide-y divide-slate-100">{summary.map((result) => <div key={result.question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[minmax(0,1fr)_130px_130px] sm:items-center"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{result.question.question}</p><span className="mt-1 block text-xs text-slate-400">{RATING_META[result.rating].label}</span></div><div className="text-xs text-slate-500">掌握度 <strong className="ml-1 text-slate-900">{result.masteryBefore}% → {result.masteryAfter}%</strong></div><div className="text-xs text-slate-500"><strong className="text-slate-900">{result.intervalDays} 天后</strong>再复习</div></div>)}</div></section>
       </Page>
     )
@@ -385,8 +436,8 @@ export default function WrongBook() {
               {id? labels[id]:'全部'}　{id?allQuestions.filter(q=>q.subject===id).length:allQuestions.length}
             </Link>)}
           </nav>
-        <nav className="inline-flex w-fit items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="错题本视图">
-          {[{ value: 'today' as const, label: '今日复习' }, { value: 'library' as const, label: '全部错题' }, { value: 'insights' as const, label: '效果分析' }].map((item) => <button key={item.value} type="button" onClick={() => setView(item.value)} className={clsx('h-9 rounded-lg px-4 text-sm font-medium transition', view === item.value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900')}>{item.label}</button>)}
+        <nav className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="错题本视图">
+          {[{ value: 'today' as const, label: '今日复习' }, { value: 'library' as const, label: '全部错题' }, { value: 'insights' as const, label: '效果分析' }, { value: 'report' as const, label: '错题报告' }].map((item) => <button key={item.value} type="button" onClick={() => setView(item.value)} className={clsx('h-9 rounded-lg px-4 text-sm font-medium transition', view === item.value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900')}>{item.label}</button>)}
         </nav>
       </header>
 
@@ -441,6 +492,126 @@ export default function WrongBook() {
           </div> : <section className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-[var(--shadow-card)]"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-xl text-blue-600">↗</div><h2 className="mt-4 font-semibold text-slate-900">完成一次复习后，这里才会有真实数据</h2><p className="mt-1 text-sm text-slate-400">旧错题会继续保留；新的复习事件从本次系统更新后开始记录。</p><Button onClick={() => setView('today')} className="mt-5">开始第一次可追踪复习</Button></section>}
 
           {weakQuestions.length > 0 && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]"><div className="flex items-center justify-between border-b border-slate-100 px-6 py-4"><div><h2 className="font-semibold text-slate-950">反复失分题</h2><p className="mt-1 text-xs text-slate-400">按掌握度和返错次数排序，建议优先回到知识点重学。</p></div><Button onClick={() => startSession(weakQuestions.slice(0, 10))} variant="secondary" size="sm">集中复习</Button></div><div className="divide-y divide-slate-100">{weakQuestions.slice(0, 5).map((question, index) => <div key={question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[32px_minmax(0,1fr)_120px_100px] sm:items-center"><span className="text-xs font-semibold text-slate-300">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{question.question}</p><p className="mt-1 text-xs text-slate-400">返错 {question.lapseCount ?? 0} 次 · 历史错 {question.wrongCount} 次</p></div><MasteryBar question={question} compact /><Button onClick={() => startSession([question])} variant="quiet" size="sm">复习 →</Button></div>)}</div></section>}
+        </>
+      )}
+
+      {view === 'report' && (
+        <>
+          <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)] sm:flex-row sm:items-end sm:justify-between md:p-6">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-600">Error category report</p>
+              <h2 className="mt-1 text-2xl font-bold tracking-[-0.03em] text-slate-950">错题分类报告</h2>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">按知识点和错误类别汇总{chosen ? `「${labels[chosen]}」` : '全部学科'}的错题。优先按知识点归类，无法识别的题目按标签、题型归类。</p>
+            </div>
+            <Link to={chosen ? `/practice?subject=${chosen}` : '/practice'} className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">去练习新题 →</Link>
+          </section>
+
+          {wrongQuestions.length === 0 ? (
+            <section className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-[var(--shadow-card)]">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-xl text-blue-600">↗</div>
+              <h3 className="mt-4 font-semibold text-slate-900">还没有可分析的错题</h3>
+              <p className="mt-1 text-sm leading-6 text-slate-400">在随机练习或讲课中答错的题会自动进入错题本，之后这里会按知识点生成分类报告。</p>
+              <Link to={chosen ? `/practice?subject=${chosen}` : '/practice'} className="mt-5 inline-flex h-10 items-center rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700">去练习 →</Link>
+            </section>
+          ) : (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  ['错题总数', wrongQuestions.length, '当前范围内的错题', 'bg-blue-50 text-blue-600'],
+                  ['累计错误', reportWrongTotal, '历史错误次数之和', 'bg-rose-50 text-rose-600'],
+                  ['薄弱题', reportWeakTotal, '掌握度低于 55%', 'bg-amber-50 text-amber-700'],
+                  ['平均掌握度', `${reportMastery}%`, `其中 ${reportDueTotal} 题已到期待复习`, 'bg-emerald-50 text-emerald-700'],
+                ].map(([label, value, note, tone]) => (
+                  <section key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]">
+                    <span className={clsx('inline-flex rounded-lg px-2.5 py-1 text-[11px] font-semibold', tone)}>{label}</span>
+                    <strong className="mt-4 block text-3xl tracking-[-0.04em] text-slate-950">{value}</strong>
+                    <p className="mt-1 text-xs text-slate-400">{note}</p>
+                  </section>
+                ))}
+              </div>
+
+              <section>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-slate-950">优先补漏类别</h3>
+                    <p className="mt-1 text-xs text-slate-400">按薄弱题数、累计错误和平均掌握度排序；单轮最多复习 20 题。</p>
+                  </div>
+                  <span className="text-xs text-slate-400">共 {reportCategories.length} 个类别</span>
+                </div>
+                <div className="mt-4 grid gap-4 lg:grid-cols-3">
+                  {reportCategories.slice(0, 3).map((category, index) => (
+                    <article key={`${category.subject}-${category.label}`} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500">优先 {String(index + 1).padStart(2, '0')}</span>
+                            <SubjectMark subject={category.subject} />
+                            <span className="text-xs text-slate-400">{labels[category.subject]}</span>
+                          </div>
+                          <h4 className="mt-3 text-base font-semibold leading-6 text-slate-950">{category.label}</h4>
+                          <p className="mt-1 text-xs text-slate-400">{category.questions.length} 道错题 · 累计错误 {category.wrongTotal} 次</p>
+                        </div>
+                        <strong className={clsx('shrink-0 text-2xl tabular-nums', category.mastery < 55 ? 'text-rose-600' : category.mastery < 80 ? 'text-amber-600' : 'text-emerald-600')}>{category.mastery}%</strong>
+                      </div>
+                      <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div className={clsx('h-full rounded-full', category.mastery < 55 ? 'bg-rose-500' : category.mastery < 80 ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${category.mastery}%` }} />
+                      </div>
+                      <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-lg bg-slate-50 px-2 py-2"><dt className="text-[11px] text-slate-400">错题</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">{category.questions.length}</dd></div>
+                        <div className="rounded-lg bg-slate-50 px-2 py-2"><dt className="text-[11px] text-slate-400">薄弱</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">{category.weakCount}</dd></div>
+                        <div className="rounded-lg bg-slate-50 px-2 py-2"><dt className="text-[11px] text-slate-400">已到期</dt><dd className="mt-0.5 text-sm font-semibold tabular-nums text-slate-900">{category.dueCount}</dd></div>
+                      </dl>
+                      <p className="mt-3 flex-1 text-xs leading-5 text-slate-400">{category.weakCount ? `其中 ${category.weakCount} 道薄弱题，建议先复习这一类。` : '暂无掌握度低于 55% 的题，可安排巩固。'}</p>
+                      <Button onClick={() => startSession(category.questions)} variant="secondary" size="sm" className="mt-4 w-full">复习这一类</Button>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              {reportSubjects.map((subject) => {
+                const subjectCategories = reportCategories.filter((category) => category.subject === subject)
+                const subjectQuestions = wrongQuestions.filter((question) => question.subject === subject)
+                const subjectMastery = subjectQuestions.length ? Math.round(subjectQuestions.reduce((sum, question) => sum + getMasteryScore(question), 0) / subjectQuestions.length) : 0
+                return (
+                  <section key={subject} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 md:px-6">
+                      <div className="flex items-center gap-3">
+                        <SubjectMark subject={subject} />
+                        <div>
+                          <h3 className="font-semibold text-slate-950">{labels[subject]} · 错题类别</h3>
+                          <p className="mt-0.5 text-xs text-slate-400">{subjectCategories.length} 个类别 · {subjectQuestions.length} 道错题 · 平均掌握度 {subjectMastery}%</p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">按优先级排序</span>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {subjectCategories.map((category) => (
+                        <div key={category.label} className="grid gap-4 px-5 py-5 md:px-6 lg:grid-cols-[minmax(0,1fr)_230px_auto] lg:items-center">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="font-semibold leading-6 text-slate-900">{category.label}</h4>
+                              {category.weakCount > 0 && <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600">薄弱 {category.weakCount} 题</span>}
+                              {category.dueCount > 0 && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">到期 {category.dueCount} 题</span>}
+                            </div>
+                            <p className="mt-1 text-xs leading-5 text-slate-400">{category.questions.length} 道错题 · 累计错误 {category.wrongTotal} 次</p>
+                          </div>
+                          <div>
+                            <div className="mb-1 flex items-center justify-between gap-3 text-[11px]"><span className="text-slate-400">平均掌握度</span><strong className="tabular-nums text-slate-600">{category.mastery}%</strong></div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className={clsx('h-full rounded-full', category.mastery < 55 ? 'bg-rose-500' : category.mastery < 80 ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${category.mastery}%` }} />
+                            </div>
+                          </div>
+                          <Button onClick={() => startSession(category.questions)} variant="secondary" size="sm">复习这一类</Button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )
+              })}
+
+              <p className="text-xs leading-5 text-slate-400">报告会随错题和掌握度实时更新；「复习这一类」会从该类别中抽取最多 20 道题开始查漏复习。</p>
+            </>
+          )}
         </>
       )}
     </Page>

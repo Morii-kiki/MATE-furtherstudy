@@ -19,6 +19,10 @@ export type PracticeType =
   | 'math-fill'
   | 'math-calculation'
   | 'math-comprehensive'
+  | 'chinese-choice'
+  | 'chinese-fill'
+  | 'chinese-reading'
+  | 'chinese-writing'
 export type WrongReviewRating = 'again' | 'hard' | 'good' | 'easy'
 
 export interface StudyTask {
@@ -167,7 +171,7 @@ export type LessonReviewStage = 0 | 1 | 2 | 3
 export interface LessonProgress {
   lessonId: string
   contentVersion: string
-  subject: Subject
+  subject: Course
   status: LessonStatus
   currentSceneId?: string
   completedExerciseIds: string[]
@@ -194,7 +198,7 @@ export interface LessonAttempt {
 
 export interface Question {
   id: string
-  subject: Subject
+  subject: Course
   type: QuestionType
   question: string
   options?: string[]

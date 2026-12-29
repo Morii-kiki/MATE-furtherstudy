@@ -7,7 +7,7 @@ import { DATA_DIR } from './store.mjs'
 
 const SEED_FILE = path.join(import.meta.dirname, 'question-seed.json')
 const BANK_FILE = path.join(DATA_DIR, 'question-bank.json')
-const ALLOWED_SUBJECTS = new Set(['english', 'math'])
+const ALLOWED_SUBJECTS = new Set(['english', 'math', 'chinese'])
 const ALLOWED_TYPES = new Set(['single', 'blank', 'judge'])
 const ALLOWED_SOURCES = new Set(['historical', 'simulation', 'third-party', 'generated'])
 const ALLOWED_DIFFICULTIES = new Set(['basic', 'medium', 'hard'])
@@ -58,7 +58,7 @@ export const validateQuestion = (value) => {
   const error = (code, message) => issues.push({ level: 'error', code, message })
   const warning = (code, message) => issues.push({ level: 'warning', code, message })
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{2,119}$/.test(question.id)) error('INVALID_ID', '题目 ID 需为 3-120 位字母、数字或 . _ : -')
-  if (!ALLOWED_SUBJECTS.has(question.subject)) error('INVALID_SUBJECT', '请选择英语或高等数学')
+  if (!ALLOWED_SUBJECTS.has(question.subject)) error('INVALID_SUBJECT', '请选择有效科目')
   if (!ALLOWED_TYPES.has(question.type)) error('INVALID_TYPE', '请选择有效题目交互类型')
   if (question.question.length < 2) error('MISSING_STEM', '题干至少需要 2 个字符')
   if (!question.answer) error('MISSING_ANSWER', '必须填写标准答案')

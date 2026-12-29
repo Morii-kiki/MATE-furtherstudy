@@ -1,4 +1,4 @@
-import { guideLessons } from '../utils/studyGuide'
+import { getLessonUnit } from '../data/lessonUnits'
 import { useState } from 'react'
 import { setAuth } from '../utils/sync'
 import { Button, SegmentedControl, fieldClass, labelClass } from '../components/ui'
@@ -34,7 +34,7 @@ export default function Login({panel=false}:{panel?:boolean}) {
         return
       }
       const lessonId = new URLSearchParams(location.search).get('lesson')
-      const lesson = guideLessons.find(item => item.id === lessonId)
+      const lesson = lessonId ? getLessonUnit(lessonId) : undefined
       setAuth(j.token, j.username, lesson?.id, new URLSearchParams(location.search).get('study'), panel)
       return
     } catch {
