@@ -61,7 +61,7 @@ test('distributed license notice matches the recorded SHA256 and retains attribu
 test('legacy vocabulary, generated random questions, and server question seed remain byte-identical', () => {
   assert.equal(hash('src/data/generated/vocab.ts'), 'fd462c789153fd30f0264848d36e9a7535522ffd47568fc6afe04d5e65fab551')
   assert.equal(hash('src/data/generated/english.ts'), '09b3a6fb5e1ab7b20a1dfa3e565cb6038f88a314d9f4fa220a5b27b509e6e2bf')
-  assert.equal(hash('server/question-seed.json'), 'd36bf6445feb9bc4c911ca1e15123a24f80d3a8a716b63e34d589c0cbf4a2093')
+  assert.equal(hash('server/question-seed.json'), '0d9b088ca8dbe1ce340bb7df81ea3ba33d9201756a7d1a7945900e77921b2715')
   assert.equal(legacyVocabList.length, 6063)
 })
 

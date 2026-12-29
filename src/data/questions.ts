@@ -1,7 +1,7 @@
 import type { PracticeType, Question, QuestionSource, Subject } from '../db/types'
 import { historicalQuestions as rawHistoricalReading } from './generated/historical'
 import { english2025ExtendedQuestions } from './practiceEnglish2025'
-import { math2025Questions } from './practiceMath2025'
+import { mathHistoricalQuestions } from './practiceMathHistorical'
 import { simulationQuestions, thirdPartyQuestions } from './practiceSimulations'
 import { monitoredFetch } from '../utils/clientErrorReporter'
 
@@ -56,7 +56,7 @@ const historicalReading = rawHistoricalReading.map(cleanReadingQuestion)
 export const ALL_QUESTIONS: Question[] = [
   ...historicalReading,
   ...english2025ExtendedQuestions,
-  ...math2025Questions,
+  ...mathHistoricalQuestions,
   ...simulationQuestions,
   ...thirdPartyQuestions,
 ]

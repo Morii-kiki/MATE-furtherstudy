@@ -11,8 +11,7 @@ export default function HomePortal() {
   const rows = useLiveQuery(studyRows, [])
   return <div className="academy-home">
     <section className="academy-scene" aria-labelledby="academy-calligraphy">
-      <h2 id="academy-calligraphy">开始学习</h2>
-      <span className="academy-seal" aria-hidden="true" />
+      <h2 id="academy-calligraphy">开始学习<span className="academy-seal" aria-hidden="true" /></h2>
     </section>
     <nav aria-label="选择学科" className="academy-courses">
       {courses.map(id => {

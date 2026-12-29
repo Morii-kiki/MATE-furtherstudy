@@ -1,6 +1,6 @@
 import { mathTopics } from '../utils/practiceTopics'
 import { LEARNING_PATH_NODES } from '../utils/learningPath'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db } from '../db/db'
 import type { PracticeType, Question, QuestionSource, Subject } from '../db/types'
@@ -70,6 +70,8 @@ export default function Practice() {
   const [xpGained, setXpGained] = useState(0)
   const [addedSet, setAddedSet] = useState<Set<string>>(new Set())
   const [finishing, setFinishing] = useState(false)
+  // 已实时写入错题本的题目，结算时不再重复记录。
+  const recordedMistakes = useRef<Set<string>>(new Set())
 
   const topic = subject === 'math' ? LEARNING_PATH_NODES.math.find(node => node.id === searchParams.get('topic') && mathTopics[node.id]) : undefined
   const pool = useMemo(() => topic ? questionBank.questions.filter(q => mathTopics[topic.id].has(q.id)) : questionBank.questions, [questionBank.questions, topic])
@@ -169,6 +171,7 @@ export default function Practice() {
     setCurrent(0)
     setXpGained(0)
     setAddedSet(new Set())
+    recordedMistakes.current = new Set()
     setPhase('doing')
   }
 
@@ -178,9 +181,26 @@ export default function Practice() {
 
   const isAttempted = (question: Question) => answers[question.id] !== undefined
 
+  // 答错即刻写入错题本，不等整组结算；已记录过的题不会重复累加。
+  const recordMistake = async (question: Question, answer?: string) => {
+    if (recordedMistakes.current.has(question.id)) return
+    recordedMistakes.current.add(question.id)
+    try {
+      const result = await recordWrongAnswer(question, answer)
+      const before = Number((await db.settings.get('wrongTotal'))?.value) || 0
+      await db.settings.put({ key: 'wrongTotal', value: String(before + 1) })
+      pushToast({ icon: '📕', title: result.added ? '答错了，已实时加入错题本' : '答错了，错题本已更新', desc: question.question.slice(0, 42) })
+      syncQuiet()
+    } catch {
+      recordedMistakes.current.delete(question.id)
+      pushToast({ icon: '!', title: '错题本保存失败', desc: '请稍后重试或到错题本手动添加。' })
+    }
+  }
+
   const choose = (question: Question, answer: string) => {
     if (answers[question.id] !== undefined) return
     setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: answer }))
+    if (question.type === 'single' && answer !== question.answer) void recordMistake(question, answer)
   }
 
   const revealReference = (question: Question) => {
@@ -189,6 +209,7 @@ export default function Practice() {
 
   const selfRate = (question: Question, correct: boolean) => {
     setAnswers((currentAnswers) => ({ ...currentAnswers, [question.id]: correct ? '__self_correct__' : '__self_wrong__' }))
+    if (!correct) void recordMistake(question, drafts[question.id] || '')
   }
 
   const addWrong = async (question: Question) => {
@@ -205,17 +226,18 @@ export default function Practice() {
     setFinishing(true)
     try {
       const mistakes = attempted.filter(question => !isCorrect(question))
+      const pendingMistakes = mistakes.filter(question => !recordedMistakes.current.has(question.id))
       const correct = attempted.length - mistakes.length
       const xp = correct * XP.practiceQuestion + (correct === questions.length ? XP.practicePerfect : 0)
       await db.transaction('rw', db.wrongQuestions, db.sessions, db.settings, async () => {
-        for (const question of mistakes) await recordWrongAnswer(question, drafts[question.id] || answers[question.id])
+        for (const question of pendingMistakes) await recordWrongAnswer(question, drafts[question.id] || answers[question.id])
         const increment = async (key: string, value: number) => {
           const before = Number((await db.settings.get(key))?.value) || 0
           await db.settings.put({ key, value: String(before + value) })
         }
         await increment('xp', xp)
         await increment(subject === 'english' ? 'vocabDone' : 'mathDone', attempted.length)
-        await increment('wrongTotal', mistakes.length)
+        await increment('wrongTotal', pendingMistakes.length)
         await db.sessions.add({ date: todayStr(), subject, minutes: estimateMinutes(attempted), category: 'practice', createdAt: Date.now() })
       })
       setXpGained(xp)
