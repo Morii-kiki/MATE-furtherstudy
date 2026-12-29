@@ -11,8 +11,9 @@ import clsx from 'clsx'
 import { Button, Dialog } from '../components/ui'
 import './chineseExam.css'
 import './companion.css'
+import './examMapToggle.css'
 import {
-  papers, paperOf, paperFullScore, paperQuestions, loadQuestionMap, saveQuestionMap,
+  papers, paperOf, paperFullScore, objectiveMaxOf, paperQuestions, loadQuestionMap, saveQuestionMap,
   questionPoints, isMissingStem, isEssay, hasVerifiedAnswer, hasOptions, answerOrPending, EXAM_DURATION_MINUTES,
   loadNavMemory, saveNavMemory, loadDraft, saveDraft, clearDraft, emptyDraft,
   loadRecords, addRecord, loadUnfinishedDrafts, visibleQuestions,
@@ -20,16 +21,6 @@ import {
 } from './zhExamStore'
 
 const EMPTY_ASSETS: never[] = []
-
-const MATH_TABLES: [string, string, string][] = [
-  ['极限', '变量趋近某值时的变化趋势', '例：x 趋近 2 时，3x + 1 的极限为 7。'],
-  ['左极限', '从小于 a 的一侧趋近 a', '比较两侧极限时，先限定 x < a，再用对应表达式。'],
-  ['右极限', '从大于 a 的一侧趋近 a', '若左右极限存在但不相等，则该点的双侧极限不存在。'],
-  ['等价无穷小', '两无穷小之比趋于 1', 'x → 0 时，sin x 与 x 等价。相加、相减时不能随意替换。'],
-  ['连续', '极限等于函数值', '函数在 a 有定义，且 x → a 时 f(x) → f(a)。'],
-  ['可去间断点', '极限存在但函数未定义或取值不同', '例如 f(x) = sin(x) / x 在 0 处未定义，补充 f(0) = 1 即可连续。'],
-  ['导数', '差商的极限', 'f′(x) = lim (f(x+h) − f(x)) / h，其中 h → 0。'],
-]
 
 type ChineseItem = { step: StudyStep; stage: 'initial' | 'delayed' }
 type ChineseAnswer = { pick: number; correct: boolean }
@@ -341,7 +332,7 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
             return <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-slate-500">
               <span>{paperTitle(item.year)} · {new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟 · 大学语文</span>
               <div className="flex items-center gap-2">
-                <b className="text-sm text-slate-900">{item.score} / {paperFullScore(item.year)}</b>
+                <b className="text-sm text-slate-900">客观 {item.score} / {objectiveMaxOf(item.year)}</b>
                 <button type="button" onClick={() => latestResult ? onReview(item.year) : onOpenOverview(item.year)} className={recordViewButton}>查看</button>
               </div>
             </div>
@@ -400,7 +391,7 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
             const badge = taking
               ? { label: '进行中', tone: 'bg-blue-50 text-blue-700' }
               : yearRecords.length
-                ? { label: `已作答 ${yearRecords.length} 次 · 最高 ${Math.max(...yearRecords.map(item => item.score))} / ${paper.totalScore}`, tone: 'bg-amber-50 text-amber-700' }
+                ? { label: `已作答 ${yearRecords.length} 次 · 最高客观 ${Math.max(...yearRecords.map(item => item.score))} / ${objectiveMaxOf(paper.year)}`, tone: 'bg-amber-50 text-amber-700' }
                 : { label: '未开始', tone: 'bg-slate-100 text-slate-500' }
             const pdfState = pdfStates[paper.year]
             const totalQ = paper.questions.length
@@ -413,7 +404,7 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
                 <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{badge.label}</span>
               </div>
               <div className="mt-3 text-sm font-semibold">浙江专升本 · 大学语文</div>
-              <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore}</div>
+              <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 卷面 {paper.totalScore} 分（客观 {objectiveMaxOf(paper.year)} 分自动判分）</div>
               <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs">
                 {taking ? <div className="text-slate-500">
                   <div>已答 {answeredN} / {totalQ} 题{taking.mode === 'exam' ? ` · 剩余 ${formatClock(remainOf(taking))}` : ' · 自由练习不限时'}</div>
@@ -430,7 +421,7 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
             <p className="text-xs font-semibold text-blue-600">当前选择</p>
             <p className="mt-3 text-5xl font-semibold">{selected?.year ?? '—'}</p>
             <h3 className="mt-2 font-semibold">浙江专升本 · 大学语文</h3>
-            <p className="mt-4 text-sm leading-6 text-slate-500">{selected?.durationMinutes ?? 150} 分钟 · {selected?.totalScore ?? 150} 分<br />自动保存 · 题号导航 · 电子作答</p>
+            <p className="mt-4 text-sm leading-6 text-slate-500">{selected?.durationMinutes ?? 150} 分钟 · {selected?.totalScore ?? 150} 分卷面<br />客观 {selected ? objectiveMaxOf(selected.year) : 40} 分自动判分 · 主观 {selected ? paperFullScore(selected.year) - objectiveMaxOf(selected.year) : 110} 分待 AI 判分<br />自动保存 · 题号导航 · 电子作答</p>
             {selectedTaking && <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold">进行中</span>
@@ -526,6 +517,8 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
   const records = loadRecords().filter(item => item.year === year)
   const hasUnfinished = draft?.stage === 'taking'
   const fullScore = paperFullScore(year)
+  const objMax = objectiveMaxOf(year)
+  const subPending = fullScore - objMax
   const bestScore = records.length ? Math.max(...records.map(item => item.score)) : null
   const [pdfState, setPdfState] = useState<PdfState>('checking')
   const [pdfNonce, setPdfNonce] = useState(0)
@@ -558,7 +551,7 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
           {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-500">
             <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟 · 大学语文</span>
             <div className="flex items-center gap-2">
-              <b className="text-sm text-slate-900">{item.score} / {fullScore}</b>
+              <b className="text-sm text-slate-900">客观 {item.score} / {objMax}</b>
               <button type="button" onClick={() => onReview(year)} className={recordViewButton}>查看</button>
             </div>
           </div>)}
@@ -571,8 +564,9 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
         <span className="font-semibold text-blue-700">本卷作答统计</span>
         <span>累计作答 <b className="text-slate-900">{records.length}</b> 次</span>
-        <span>最高分（客观题自动分） <b className="text-slate-900">{bestScore ?? '—'}</b> / {fullScore}</span>
-        <span>最近得分（客观题自动分） <b className="text-slate-900">{records[0]?.score ?? '—'}</b> / {fullScore}</span>
+        <span>最高分（客观题自动分） <b className="text-slate-900">{bestScore ?? '—'}</b> / {objMax}</span>
+        <span>最近得分（客观题自动分） <b className="text-slate-900">{records[0]?.score ?? '—'}</b> / {objMax}</span>
+        <span>主观题待 AI 判分 <b className="text-slate-900">{subPending}</b> 分</span>
         <span>最近用时 <b className="text-slate-900">{records[0]?.minutes ?? '—'}</b> 分钟</span>
       </div>
       <p className="mt-4 text-xs font-semibold tracking-widest text-blue-600">电脑端模拟考试</p>
@@ -600,16 +594,16 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
             <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；模拟考试退出不暂停计时。</li>
             <li>06 · 交卷后按 150 分卷面分值显示客观题自动得分与逐题解析，主观题由 AI 老师判分；客观错题同步到语文错题本。</li>
           </ol>
-          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 40 分、阅读分析 40 分、写作 70 分（应用文 20 + 作文 50），合计 150 分。主观题（阅读分析、应用文、作文）正误与得分后续由 AI 老师判定，本页不计入自动得分。</div>
-          <details className="mt-4">
-            <summary className="cursor-pointer text-xs text-slate-500">调整答题卡（高级）</summary>
+          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干仍以原卷为准；客观题 {objMax} 分自动判分，主观题 {subPending} 分（阅读分析、应用文、作文）待 AI 老师判定，本页不计入自动得分，也不把 150 分当作已完成总分。{year === 2014 ? '2014 年阅读 12 题分值已按整数分配，写作结构为应用文 40 分 + 作文 30 分，具体分值以原卷为准。' : ''}</div>
+          <details className="exam-map-toggle mt-4">
+            <summary>调整答题卡（高级）</summary>
             <div className="mt-3"><ZhQuestionMapEditor year={year} /></div>
           </details>
         </section>
         <aside className="rounded-2xl bg-slate-50 p-5">
           <p className="text-xs text-slate-400">试卷信息</p>
           <p className="mt-4 text-lg font-semibold">大学语文</p>
-          <p className="mt-3 text-sm text-slate-500">{paper.durationMinutes} 分钟 · {fullScore} 分</p>
+          <p className="mt-3 text-sm text-slate-500">{paper.durationMinutes} 分钟 · {fullScore} 分卷面（客观 {objMax} 分自动判分，主观 {subPending} 分待 AI 判分）</p>
           <p className="mt-3 text-xs leading-6 text-slate-500">自动保存 · 题号导航 · 电子作答</p>
           {hasUnfinished && draft?.stage === 'taking' && <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
             <div className="flex items-center justify-between gap-2">
@@ -657,7 +651,6 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const [navFilter, setNavFilter] = useState<'all' | 'unanswered' | 'marked'>('all')
   const [mobileTab, setMobileTab] = useState<'paper' | 'answer'>('paper')
   const [wideNav, setWideNav] = useState(false)
-  const [showTimer, setShowTimer] = useState(true)
   const [pdfState, setPdfState] = useState<PdfState>('checking')
   const [pdfNonce, setPdfNonce] = useState(0)
   const [focusedQuestion, setFocusedQuestion] = useState<number | null>(null)
@@ -920,7 +913,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               <p className="mt-1 text-[11px] leading-5 text-slate-500">阅读分析、应用文与作文仅展示参考答案与评分要点，正误与得分后续由 AI 老师判定，不计入自动统计。</p>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-xs text-slate-500">客观题自动得分 / 150 分卷面</span><span className="text-3xl font-semibold text-slate-900">{objectiveScore}</span><span className="text-sm text-slate-400">/ {fullScore} 分（主观题 {subjectiveMax} 分待 AI 判分）</span></div>
+          <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-xs text-slate-500">客观题自动得分</span><span className="text-3xl font-semibold text-slate-900">{objectiveScore}</span><span className="text-sm text-slate-400">/ {objectiveMax} 分 · {fullScore} 分卷面中主观题 {subjectiveMax} 分待 AI 判分，本页不合计总分</span></div>
           <p className="mt-2 text-xs leading-6 text-slate-500">分项明细：{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：{part.list.some(q => q.type === 'subjective')
             ? <b>待 AI 判分（{part.list.reduce((sum, q) => sum + questionPoints(q), 0)} 分）</b>
             : <b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b>}</span>)}</p>
@@ -1041,11 +1034,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{paperTitle(year)}</h1>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {draft.mode === 'exam' ? <button type="button" aria-label="显示或隐藏倒计时"
-          onMouseEnter={() => setShowTimer(true)} onMouseLeave={() => setShowTimer(false)}
-          onFocus={() => setShowTimer(true)} onBlur={() => setShowTimer(false)}
-          onClick={() => setShowTimer(!showTimer)}
-          className={`min-h-11 rounded-xl px-3 py-2 font-mono text-sm tabular-nums ${remainSeconds <= 300 ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-600'}`}>{showTimer || remainSeconds <= 300 ? formatClock(remain) : '显示时间'}</button>
+        {draft.mode === 'exam' ? <span data-testid="zh-exam-timer" aria-label="剩余时间" className={`inline-flex min-h-11 items-center rounded-xl px-3 py-2 font-mono text-sm tabular-nums ${remainSeconds <= 300 ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-600'}`}>{formatClock(remain)}</span>
           : <span className="hidden text-xs text-slate-400 sm:inline">自由练习 · 不限时</span>}
         <button type="button" disabled={saving} onClick={() => setShowReview(true)} className={primary}>{saving ? '正在保存…' : draft.mode === 'exam' ? '检查并交卷' : '检查并完成练习'}</button>
       </div>
@@ -1372,10 +1361,5 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
         year={nav.year} nav={nav} updateNav={updateNav} onBack={backFromExam} backLabel={backLabel} />}
     </div>
   }
-  return <div className="academy-list">
-    <h2 className="mb-6">术语与公式</h2>
-    {MATH_TABLES.map(([term, meaning, example], index) =>
-      <details key={term} open={index === 0}><summary><b>{term}</b>{meaning}</summary><p>{example}</p></details>)}
-    <Link className="academy-action mt-8" to="/practice?subject=math">随机练习 →</Link>
-  </div>
+  return <Navigate to="/study?subject=chinese" replace />
 }

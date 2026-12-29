@@ -49,22 +49,25 @@ const draftKey = (year: number) => `mate-zh-exam-draft-v2-${year}`
 const legacyDraftKey = (year: number) => `mate-zh-exam-attempt-v1-${year}`
 
 const subjectiveByYear = subjectiveData as unknown as Record<string, ExamQuestion[]>
-/** 阅读分析题卷面合计 40 分；个别年份机构整理值有 1–2 分出入，运行时按题数归一化，保证总分与卷面 150 分一致。 */
+/** 阅读分析题卷面合计 40 分；个别年份机构整理值有出入，运行时按题数归一化为整数分值，保证总分与卷面 150 分一致且不留小数分值。 */
 const READING_TOTAL = 40
 const normalizeReadingPoints = (list: ExamQuestion[]): ExamQuestion[] => {
   const reading = list.filter(q => q.subType === 'reading')
   if (!reading.length) return list
   const raw = reading.reduce((sum, q) => sum + (q.points || 0), 0)
-  if (raw === READING_TOTAL) return list
-  let assigned = 0
-  const scaled = new Map<number, number>()
-  reading.forEach((q, i) => {
-    const value = i === reading.length - 1
-      ? READING_TOTAL - assigned
-      : Math.max(1, Math.round((q.points || 1) * READING_TOTAL / raw))
-    assigned += value
-    scaled.set(q.number, value)
-  })
+  if (raw === READING_TOTAL && reading.every(q => Number.isInteger(q.points || 0))) return list
+  // 最大余数法：先向下取整，再把剩余分值按权重余数分配给前若干题，保证全是整数且合计恰为 40。
+  const exact = reading.map(q => (q.points || 1) * READING_TOTAL / raw)
+  const base = exact.map(value => Math.max(1, Math.floor(value)))
+  let diff = READING_TOTAL - base.reduce((sum, value) => sum + value, 0)
+  const order = exact.map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .sort((a, b) => b.remainder - a.remainder || a.index - b.index)
+  for (let i = 0; diff > 0; i++, diff--) base[order[i % order.length].index] += 1
+  for (let i = 0; diff < 0; i++, diff++) {
+    const target = order[order.length - 1 - (i % order.length)].index
+    if (base[target] > 1) base[target] -= 1
+  }
+  const scaled = new Map(reading.map((q, i) => [q.number, base[i]]))
   return list.map(q => scaled.has(q.number) ? { ...q, points: scaled.get(q.number) } : q)
 }
 export const papers: ExamPaper[] = [...(examData as unknown as { papers: ExamPaper[] }).papers]
@@ -89,8 +92,12 @@ export const paperOf = (year: number | null) => papers.find(p => p.year === year
 
 /** 单题分值：客观题每题 1 分，主观题取归一化后的卷面分值。 */
 export const questionPoints = (q: ExamQuestion) => q.points ?? (q.type === 'single' || q.type === 'blank' ? 1 : 0)
-/** 卷面满分（按题面分值合计，精确对齐 150 分）。 */
+/** 卷面满分（按题面分值合计，精确对齐 150 分），仅用于 150 分制标识与旧记录兼容。 */
 export const paperFullScore = (year: number) => paperQuestions(year).reduce((sum, q) => sum + questionPoints(q), 0)
+/** 客观题满分（选择 + 填空），前端自动得分的分母，避免把待 AI 判分的主观题混进分母。 */
+export const objectiveMaxOf = (year: number) =>
+  paperQuestions(year).filter(q => q.type !== 'subjective' && !isMissingStem(q))
+    .reduce((sum, q) => sum + questionPoints(q), 0)
 
 /** 高级「调整答题卡」：按原卷覆盖题号 / 题型 / 分值，仅存本机，不改写题库源文件。 */
 const mapKey = (year: number) => `mate-zh-exam-map-v1-${year}`

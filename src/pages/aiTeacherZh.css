@@ -304,3 +304,305 @@
   font-weight: 700;
   text-decoration: underline;
 }
+
+/* ===== 千问式简洁对话布局（仅语文 AI 老师） ===== */
+.ai-teacher-page.zh-ai-scope .zh-ai-sidebar {
+  background: #f7f8fa;
+  border-right: 1px solid #e9edf2;
+}
+.zh-qwen-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 14px 6px;
+}
+.zh-qwen-brand {
+  font-size: 16px;
+  font-weight: 700;
+  color: #182c45;
+  letter-spacing: .01em;
+}
+.zh-qwen-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #506078;
+  font-size: 15px;
+  font-weight: 700;
+}
+.zh-qwen-icon:hover { background: #e9eef3; color: #245476; }
+.zh-qwen-side-top { padding: 6px 12px 10px; }
+.zh-qwen-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid #e2e8ee;
+  border-radius: 10px;
+  background: #fff;
+  color: #182c45;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(24, 44, 69, .04);
+}
+.zh-qwen-new:hover { border-color: #245476; color: #245476; }
+.zh-qwen-side-top .zh-ai-search { margin-top: 8px; }
+.zh-qwen-fold {
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid #e6ecf1;
+  border-radius: 10px;
+  background: #fff;
+}
+.zh-qwen-fold-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.zh-qwen-fold-head > button:first-child {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #245476;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+.zh-qwen-fold-head > button:last-child {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: #f1f5f8;
+  color: #64748b;
+  font-size: 11px;
+}
+.zh-qwen-fold-head > button:last-child:hover { color: #245476; background: #e3eef2; }
+.zh-qwen-fold .zh-ai-types { margin-top: 8px; padding-top: 8px; border-top: 1px solid #edf2f5; }
+.zh-qwen-fold .zh-ai-type { min-height: 30px; }
+.zh-qwen-restore-types {
+  margin: 0 12px 8px;
+  padding: 6px 10px;
+  border: 1px dashed #d8e3e8;
+  border-radius: 8px;
+  background: transparent;
+  color: #245476;
+  font-size: 12px;
+  font-weight: 600;
+}
+.zh-qwen-answer { padding: 0; }
+.zh-qwen-answer > summary {
+  padding: 8px 10px;
+  color: #245476;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.zh-qwen-answer > summary::marker { color: #245476; }
+.zh-qwen-answer .zh-ai-answer-box { border: 0; border-radius: 0; background: transparent; margin: 0; padding: 0 10px 10px; }
+.zh-qwen-side-foot {
+  padding: 10px 14px;
+  border-top: 1px solid #e9edf2;
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+}
+/* 顶栏：轻量模型式入口 + 少量图标 */
+.zh-qwen-topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+}
+.zh-qwen-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #182c45;
+  font-size: 15px;
+  font-weight: 700;
+}
+.zh-qwen-model:hover { background: #f1f5f8; }
+.zh-qwen-top-actions { display: flex; align-items: center; gap: 6px; }
+.zh-qwen-topbar .zh-ai-tree-toggle {
+  min-height: 32px;
+  padding: 0 9px;
+  border-color: #e6ecf1;
+  background: #f8fafc;
+  font-size: 11.5px;
+}
+.zh-qwen-menu {
+  position: absolute;
+  top: 48px;
+  right: 16px;
+  z-index: 40;
+  width: min(290px, calc(100vw - 32px));
+  padding: 12px;
+  border: 1px solid #d8e3e8;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(24, 44, 69, .12);
+}
+.zh-qwen-menu-title { margin: 4px 0 6px; color: #64748b; font-size: 11px; font-weight: 700; }
+.zh-qwen-menu-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.zh-qwen-menu-row button {
+  min-height: 32px;
+  flex: 1;
+  border: 1px solid #d8e3e8;
+  border-radius: 8px;
+  background: #fff;
+  color: #506078;
+  font-size: 12px;
+  font-weight: 600;
+}
+.zh-qwen-menu-row button.active { border-color: #245476; background: #e3eef2; color: #245476; }
+.zh-qwen-menu-link {
+  display: block;
+  width: 100%;
+  margin-bottom: 5px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #245476;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+.zh-qwen-menu-link:hover { background: #e3eef2; }
+.zh-qwen-menu-status {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 5;
+}
+.zh-qwen-menu-status > span { display: block; }
+.zh-qwen-menu-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.zh-qwen-menu-actions a { color: #245476; font-weight: 600; text-decoration: underline; }
+.ai-service-status.zh-qwen-status { margin-top: 8px; padding: 6px 12px; font-size: 11.5px; }
+/* 空对话：居中大字问候，去掉杂乱卡片 */
+.ai-teacher-page.zh-ai-scope .ai-message-scroll.zh-qwen-scroll { display: flex; align-items: center; justify-content: center; }
+.zh-qwen-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 620px;
+  padding: 24px 12px 36px;
+  text-align: center;
+}
+.zh-qwen-hero-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: #245476;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(36, 84, 118, .2);
+}
+.zh-qwen-hero-title { color: #182c45; font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+.zh-qwen-hero-sub { margin-top: 10px; color: #506078; font-size: 14px; line-height: 1.8; }
+/* 千问式圆角大输入框 */
+.ai-teacher-page.zh-ai-scope .ai-composer.zh-qwen-composer {
+  border-top: 0;
+  padding: 8px 24px 14px;
+}
+.zh-qwen-input {
+  border: 1px solid #dfe6ec;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 4px 20px rgba(24, 44, 69, .06);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.zh-qwen-input:focus-within { border-color: #245476; box-shadow: 0 4px 20px rgba(36, 84, 118, .12); }
+.zh-qwen-input-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+.zh-qwen-input-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f5f8;
+  color: #506078;
+  font-size: 16px;
+  font-weight: 700;
+}
+.zh-qwen-input-icon:hover { background: #e3eef2; color: #245476; }
+.zh-qwen-type-pill, .zh-qwen-chip {
+  min-height: 30px;
+  flex: none;
+  padding: 0 10px;
+  border: 1px solid #e6ecf1;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #506078;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.zh-qwen-type-pill { color: #245476; border-color: #d8e3e8; background: #eef5f8; }
+.zh-qwen-type-pill:hover, .zh-qwen-chip:hover { border-color: #245476; background: #e3eef2; color: #245476; }
+.zh-qwen-send {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: #245476;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+.zh-qwen-send:hover:not(:disabled) { background: #1c4460; }
+.zh-qwen-send:disabled { background: #cbd5e1; cursor: not-allowed; }
+.zh-qwen-send.stop { width: auto; padding: 0 12px; font-size: 12px; background: #506078; }
+.zh-qwen-more-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.zh-qwen-more-prompts .zh-qwen-chip { background: #fff; }
+@media (max-width: 730px) {
+  .zh-qwen-input-bar { flex-wrap: wrap; }
+  .zh-qwen-input-bar > .flex-1 { display: none; }
+  .zh-qwen-hero-title { font-size: 23px; }
+  .ai-teacher-page.zh-ai-scope .ai-composer.zh-qwen-composer { padding: 4px 10px 10px; }
+}

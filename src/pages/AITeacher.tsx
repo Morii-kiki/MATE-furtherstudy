@@ -102,6 +102,8 @@ type ZhAiMemory = {
   dialogType?: ZhDialogType;
   answerYear?: number | null;
   useAnswer?: boolean;
+  typesOpen?: boolean;
+  typesHidden?: boolean;
 };
 const loadZhAiMemory = (): ZhAiMemory | null => {
   try {
@@ -189,6 +191,9 @@ export default function AITeacher() {
   const [zhAnswerYear, setZhAnswerYear] = useState<number | null>(() => initialZhMemoryRef.current?.answerYear ?? null);
   const [treeMode, setTreeMode] = useState(loadZhTreeMode);
   const [treeExpanded, setTreeExpanded] = useState(true);
+  const [zhTypesOpen, setZhTypesOpen] = useState(() => Boolean(initialZhMemoryRef.current?.typesOpen));
+  const [zhTypesHidden, setZhTypesHidden] = useState(() => Boolean(initialZhMemoryRef.current?.typesHidden));
+  const [zhMenuOpen, setZhMenuOpen] = useState(false);
   const [viewMessageId, setViewMessageId] = useState<string | null>(null);
   const migratedTreeRef = useRef<Set<string>>(new Set());
   const [zhSearch, setZhSearch] = useState("");
@@ -307,8 +312,8 @@ export default function AITeacher() {
     return () => { pane.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); };
   }, [isChineseScope]);
   useEffect(() => {
-    if (isChineseScope) saveZhAiMemory({ activeId, text, channel, subject, sidebarCollapsed });
-  }, [isChineseScope, activeId, text, channel, subject, sidebarCollapsed]);
+    if (isChineseScope) saveZhAiMemory({ activeId, text, channel, subject, sidebarCollapsed, typesOpen: zhTypesOpen, typesHidden: zhTypesHidden });
+  }, [isChineseScope, activeId, text, channel, subject, sidebarCollapsed, zhTypesOpen, zhTypesHidden]);
   useEffect(() => () => requestRef.current?.abort(), []);
 
   const userConfigured = hasCompleteUserAiConfig();
@@ -766,22 +771,36 @@ export default function AITeacher() {
         {isChineseScope ? (sidebarCollapsed ? (
           <div className="zh-ai-rail">
             <button type="button" className="zh-ai-rail-btn" aria-label="展开侧边栏" title="展开侧边栏" onClick={() => setSidebarCollapsed(false)}>»</button>
+            <button type="button" className="zh-ai-rail-btn" aria-label="新建对话" title="新建对话" onClick={create}>＋</button>
           </div>
         ) : <>
-          <div className="border-b border-slate-200 p-3">
-            <div className="zh-ai-type-label">选择对话类型（新建时生效）</div>
-            <div className="zh-ai-types" role="group" aria-label="选择对话类型">
+          <div className="zh-qwen-side-head">
+            <span className="zh-qwen-brand">语文 AI 老师</span>
+            <button type="button" className="zh-qwen-icon" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setSidebarCollapsed(true)}>«</button>
+          </div>
+          <div className="zh-qwen-side-top">
+            <button type="button" className="zh-qwen-new" onClick={create}><span aria-hidden="true">＋</span> 新对话</button>
+            <input aria-label="搜索历史对话" value={zhSearch} onChange={(event) => setZhSearch(event.target.value)} placeholder="搜索对话…" className="zh-ai-search" />
+          </div>
+          {!zhTypesHidden ? <div className="zh-qwen-fold">
+            <div className="zh-qwen-fold-head">
+              <button type="button" data-testid="ai-types-toggle" aria-expanded={zhTypesOpen}
+                onClick={() => setZhTypesOpen(value => !value)}>
+                <span aria-hidden="true">{zhTypesOpen ? '▼' : '▶'}</span> 对话类型 · {zhDialogTypeLabel(zhDialogType)}
+              </button>
+              <button type="button" aria-label="隐藏对话类型" title="隐藏对话类型" onClick={() => setZhTypesHidden(true)}>隐藏</button>
+            </div>
+            {zhTypesOpen && <div className="zh-ai-types" role="group" aria-label="选择对话类型">
               {ZH_DIALOG_TYPES.map(type => (
                 <button key={type.key} type="button" title={type.hint} aria-pressed={zhDialogType === type.key}
                   onClick={() => chooseZhDialogType(type.key)}
                   className={`zh-ai-type ${zhDialogType === type.key ? 'active' : ''}`}>{type.label}</button>
               ))}
-            </div>
-            <div className="mt-2 flex items-center gap-2">
-              <Button className="min-w-0 flex-1" onClick={create}>+ 新建对话</Button>
-              <button type="button" className="zh-ai-collapse-btn" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setSidebarCollapsed(true)}>«</button>
-            </div>
-            {answerDrafts.length > 0 && <div className="zh-ai-answer-box">
+            </div>}
+          </div> : <button type="button" className="zh-qwen-restore-types" onClick={() => { setZhTypesHidden(false); setZhTypesOpen(true); }}>显示对话类型</button>}
+          {answerDrafts.length > 0 && <details className="zh-qwen-fold zh-qwen-answer">
+            <summary>关联我的答卷</summary>
+            <div className="zh-ai-answer-box">
               <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-[#245476]">
                 <input type="checkbox" checked={zhUseAnswer} onChange={event => {
                   setZhUseAnswer(event.target.checked);
@@ -801,20 +820,14 @@ export default function AITeacher() {
                 </select>
                 <p className="mt-1 text-[11px] leading-4 text-[#506078]">提问时自动附带这份答卷的作答内容，模拟考试进行中不附参考答案。</p>
               </>}
-            </div>}
-            <input aria-label="搜索历史对话" value={zhSearch} onChange={(event) => setZhSearch(event.target.value)} placeholder="搜索标题、题目摘要、类型…" className="zh-ai-search" />
-          </div>
+            </div>
+          </details>}
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {active && matchesZh(active) && <div className="mb-3">
-              <div className="zh-ai-group-label">当前对话</div>
-              {renderZhItem(active, true)}
-            </div>}
-            <div className="zh-ai-group-label">历史对话（{zhHistory.length}）</div>
+            <div className="zh-ai-group-label">最近对话</div>
+            {active && matchesZh(active) && renderZhItem(active, true)}
             {zhHistory.length ? zhHistory.map((item) => renderZhItem(item, false)) : <p className="zh-ai-empty">{zhSearch ? '没有匹配的对话' : '还没有历史对话'}</p>}
           </div>
-          <div className="border-t border-slate-200 p-3 text-xs leading-5 text-slate-400">{treeMode
-            ? '树形模式已开启：点树节点或消息下的「⑂ 从此分叉」，可从任意一句开新支线；关闭开关即回到线性聊天，内容不会丢失。'
-            : '当前只保留一个进行中的会话；点「新建对话」后旧对话归档到历史，可随时点开查看或续聊。'}</div>
+          <div className="zh-qwen-side-foot">对话保存在本机，登录后自动云同步</div>
         </>) : (
           <>
         <div className="border-b border-slate-200 p-4">
@@ -870,47 +883,86 @@ export default function AITeacher() {
             {conversationControls}
           </div>
         )}
-        <header className="ai-teacher-header shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="font-bold text-slate-950">AI 老师辅导</h1>
-              {!shortViewport && (
-                <Badge color="bg-blue-50 text-blue-700">{scope ? labels[scope] : "全科"}</Badge>
+        {isChineseScope ? (
+          <header className="zh-qwen-topbar shrink-0 border-b border-slate-200 bg-white px-4 py-2 sm:px-6">
+            <button type="button" className="zh-qwen-model" aria-haspopup="menu" aria-expanded={zhMenuOpen}
+              onClick={() => setZhMenuOpen(value => !value)}>
+              语文辅导 · {zhDialogTypeLabel(effectiveZhDialogType)} <span aria-hidden="true">⌄</span>
+            </button>
+            <div className="zh-qwen-top-actions">
+              {treeToggle}
+              {shortViewport && (
+                <Button data-testid="ai-compact-settings" variant="secondary" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
+                  辅导设置
+                </Button>
+              )}
+              <button type="button" className="zh-qwen-icon" aria-label="更多设置" aria-expanded={zhMenuOpen}
+                onClick={() => setZhMenuOpen(value => !value)}>⋯</button>
+            </div>
+            {zhMenuOpen && <div className="zh-qwen-menu" role="menu">
+              <div className="zh-qwen-menu-title">服务方式</div>
+              <div className="zh-qwen-menu-row">
+                {CHANNELS.map(item => <button key={item.value} type="button" role="menuitemradio" aria-checked={channel === item.value}
+                  className={channel === item.value ? 'active' : ''} onClick={() => { changeChannel(item.value); setZhMenuOpen(false); }}>{item.label}</button>)}
+              </div>
+              <div className="zh-qwen-menu-title">对话类型</div>
+              <button type="button" role="menuitem" className="zh-qwen-menu-link" onClick={() => {
+                setZhTypesHidden(false); setZhTypesOpen(value => !value); setZhMenuOpen(false);
+              }}>{zhDialogTypeLabel(effectiveZhDialogType)} · 展开 / 收起类型列表</button>
+              <button type="button" role="menuitem" className="zh-qwen-menu-link" onClick={() => {
+                setZhTypesHidden(true); setZhMenuOpen(false);
+              }}>隐藏侧栏对话类型</button>
+              <div className={`zh-qwen-menu-status ${statusTone}`}>
+                <span>● {readinessLabel} · {readiness.detail}</span>
+                <span className="zh-qwen-menu-actions">{serviceActions}<Link to="/settings#ai">API 设置</Link></span>
+              </div>
+            </div>}
+          </header>
+        ) : (
+          <header className="ai-teacher-header shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="font-bold text-slate-950">AI 老师辅导</h1>
+                {!shortViewport && (
+                  <Badge color="bg-blue-50 text-blue-700">{scope ? labels[scope] : "全科"}</Badge>
+                )}
+              </div>
+              {shortViewport ? (
+                <Button
+                  data-testid="ai-compact-settings"
+                  variant="secondary"
+                  aria-haspopup="dialog"
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  辅导设置
+                </Button>
+              ) : (
+                <div className="ai-controls flex min-w-0 flex-wrap items-center gap-2">
+                  {treeToggle}
+                  {tutoringControls}
+                </div>
               )}
             </div>
-            {shortViewport ? (
-              <Button
-                data-testid="ai-compact-settings"
-                variant="secondary"
-                aria-haspopup="dialog"
-                onClick={() => setSettingsOpen(true)}
-              >
-                辅导设置
-              </Button>
-            ) : (
-              <div className="ai-controls flex min-w-0 flex-wrap items-center gap-2">
-                {treeToggle}
-                {tutoringControls}
-              </div>
+          </header>
+        )}
+        {(!isChineseScope || !readiness.ready) && (
+          <div
+            className={`ai-service-status ${isChineseScope ? 'zh-qwen-status' : ''} mx-4 mt-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-xs sm:mx-6 ${statusTone}`}
+            role="status"
+          >
+            <span className="font-semibold">● {readinessLabel}</span>
+            {!shortViewport && (
+              <span className="ai-service-detail opacity-80">
+                {readiness.detail}
+              </span>
             )}
+            {serviceActions}
           </div>
-        </header>
-        <div
-          className={`ai-service-status mx-4 mt-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-2.5 text-xs sm:mx-6 ${statusTone}`}
-          role="status"
-        >
-          <span className="font-semibold">● {readinessLabel}</span>
-          {!shortViewport && (
-            <span className="ai-service-detail opacity-80">
-              {readiness.detail}
-            </span>
-          )}
-          {serviceActions}
-        </div>
+        )}
         <div
           ref={messageScrollRef}
           data-testid="ai-message-scroll"
-          className="ai-message-scroll @container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-6"
+          className={`ai-message-scroll @container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-6 ${isChineseScope && messages.length === 0 ? 'zh-qwen-scroll' : ''}`}
         >
           <div className="mx-auto max-w-[860px] space-y-6">
             {treeMode && isChineseScope && messages.length > 0 && (
@@ -922,31 +974,38 @@ export default function AITeacher() {
                 {treeExpanded && <div className="zh-ai-tree-body">{renderTreeNode(null, 0)}</div>}
               </section>
             )}
-            <div className="flex justify-start" data-testid="ai-greeting">
-              <div className="flex max-w-[94%] items-start gap-2.5 @min-[640px]:max-w-[82%]">
-                {isChineseScope && <span className="zh-ai-avatar" aria-hidden="true">师</span>}
-                <div className="min-w-0">
-                  <div className="mb-1 text-[11px] font-semibold text-slate-400">AI 老师</div>
-                  <div className="whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3 text-sm leading-7 text-slate-700 shadow-sm [overflow-wrap:anywhere] @min-[640px]:px-5 @min-[640px]:py-4">
-                    {greeting}
-                  </div>
-                  {messages.length === 0 && (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {quickPrompts.map((prompt) => (
-                        <button
-                          key={prompt}
-                          type="button"
-                          onClick={() => setText(prompt)}
-                          className="zh-ai-prompt-chip"
-                        >
-                          {prompt}
-                        </button>
-                      ))}
+            {isChineseScope && messages.length === 0 ? (
+              <div data-testid="ai-greeting" className="zh-qwen-hero">
+                <span className="zh-qwen-hero-mark" aria-hidden="true">师</span>
+                <h2 className="zh-qwen-hero-title">你好，我是语文 AI 老师</h2>
+                <p className="zh-qwen-hero-sub">{greeting}</p>
+              </div>
+            ) : !isChineseScope || messages.length === 0 ? (
+              <div className="flex justify-start" data-testid="ai-greeting">
+                <div className="flex max-w-[94%] items-start gap-2.5 @min-[640px]:max-w-[82%]">
+                  <div className="min-w-0">
+                    <div className="mb-1 text-[11px] font-semibold text-slate-400">AI 老师</div>
+                    <div className="whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-4 py-3 text-sm leading-7 text-slate-700 shadow-sm [overflow-wrap:anywhere] @min-[640px]:px-5 @min-[640px]:py-4">
+                      {greeting}
                     </div>
-                  )}
+                    {messages.length === 0 && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {quickPrompts.map((prompt) => (
+                          <button
+                            key={prompt}
+                            type="button"
+                            onClick={() => setText(prompt)}
+                            className="zh-ai-prompt-chip"
+                          >
+                            {prompt}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : null}
             {visibleMessages.map((message) => (
               <div
                 key={message.id}
@@ -989,7 +1048,7 @@ export default function AITeacher() {
         </div>
         <div
           data-testid="ai-composer"
-          className="ai-composer shrink-0 border-t border-slate-200 bg-white px-3 py-3 sm:px-8"
+          className={`ai-composer shrink-0 border-t border-slate-200 bg-white px-3 py-3 sm:px-8 ${isChineseScope ? 'zh-qwen-composer' : ''}`}
         >
           <div className="mx-auto max-w-[860px]">
             {treeMode && forkTarget && (
@@ -1024,63 +1083,129 @@ export default function AITeacher() {
                 ))}
               </div>
             )}
-            <div className="flex items-end gap-1.5 rounded-2xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-blue-500 focus-within:shadow-[var(--focus-ring)]">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                className="hidden"
-                onChange={(event) => addImages(event.target.files)}
-              />
-              <button
-                onClick={() => fileRef.current?.click()}
-                disabled={sending}
-                className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
-                aria-label="上传题目图片"
-              >
-                +
-              </button>
-              <textarea
-                aria-label="给 AI 老师的问题"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.nativeEvent.keyCode !== 229
-                  ) {
-                    event.preventDefault();
-                    send();
-                  }
-                }}
-                rows={shortViewport ? 1 : 2}
-                maxLength={8000}
-                placeholder="描述你的问题，Enter 发送，Shift+Enter 换行…"
-                className={`${shortViewport ? "max-h-20" : "max-h-40"} min-h-11 min-w-0 flex-1 resize-none border-0 px-1 py-2 text-base leading-6 outline-none sm:text-sm`}
-              />
-              {sending ? (
-                <Button
-                  className="shrink-0"
-                  variant="secondary"
-                  onClick={() => requestRef.current?.abort()}
+            {isChineseScope ? (
+              <>
+                <div className="zh-qwen-input">
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => addImages(event.target.files)}
+                  />
+                  <textarea
+                    aria-label="给 AI 老师的问题"
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing &&
+                        event.nativeEvent.keyCode !== 229
+                      ) {
+                        event.preventDefault();
+                        send();
+                      }
+                    }}
+                    rows={shortViewport ? 1 : 2}
+                    maxLength={8000}
+                    placeholder="向语文 AI 老师提问…"
+                    className={`${shortViewport ? "max-h-20" : "max-h-40"} min-h-12 w-full resize-none border-0 bg-transparent px-4 pt-4 text-base leading-6 text-slate-900 outline-none placeholder:text-slate-400 sm:text-sm`}
+                  />
+                  <div className="zh-qwen-input-bar">
+                    <button
+                      type="button"
+                      onClick={() => fileRef.current?.click()}
+                      disabled={sending}
+                      className="zh-qwen-input-icon"
+                      aria-label="上传题目图片"
+                      title="上传题目图片"
+                    >＋</button>
+                    <button type="button" className="zh-qwen-type-pill"
+                      onClick={() => { setZhTypesHidden(false); setZhTypesOpen(value => !value); }}>
+                      对话类型：{zhDialogTypeLabel(effectiveZhDialogType)} ⌄
+                    </button>
+                    {messages.length === 0 && quickPrompts.slice(0, 2).map(prompt => (
+                      <button key={prompt} type="button" onClick={() => setText(prompt)} className="zh-qwen-chip">{prompt}</button>
+                    ))}
+                    <span className="min-w-2 flex-1" />
+                    {sending ? (
+                      <button type="button" className="zh-qwen-send stop" onClick={() => requestRef.current?.abort()}>停止</button>
+                    ) : (
+                      <button type="button" className="zh-qwen-send" aria-label="发送"
+                        onClick={send} disabled={!readiness.ready || (!text.trim() && !images.length)}>↑</button>
+                    )}
+                  </div>
+                </div>
+                {messages.length === 0 && quickPrompts.length > 2 && (
+                  <div className="zh-qwen-more-prompts">
+                    {quickPrompts.slice(2).map(prompt => (
+                      <button key={prompt} type="button" onClick={() => setText(prompt)} className="zh-qwen-chip">{prompt}</button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex items-end gap-1.5 rounded-2xl border border-slate-300 bg-white p-2 shadow-sm focus-within:border-blue-500 focus-within:shadow-[var(--focus-ring)]">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  className="hidden"
+                  onChange={(event) => addImages(event.target.files)}
+                />
+                <button
+                  onClick={() => fileRef.current?.click()}
+                  disabled={sending}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+                  aria-label="上传题目图片"
                 >
-                  停止
-                </Button>
-              ) : (
-                <Button
-                  className="shrink-0"
-                  onClick={send}
-                  disabled={
-                    !readiness.ready || (!text.trim() && !images.length)
-                  }
-                >
-                  发送
-                </Button>
-              )}
-            </div>
+                  +
+                </button>
+                <textarea
+                  aria-label="给 AI 老师的问题"
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing &&
+                      event.nativeEvent.keyCode !== 229
+                    ) {
+                      event.preventDefault();
+                      send();
+                    }
+                  }}
+                  rows={shortViewport ? 1 : 2}
+                  maxLength={8000}
+                  placeholder="描述你的问题，Enter 发送，Shift+Enter 换行…"
+                  className={`${shortViewport ? "max-h-20" : "max-h-40"} min-h-11 min-w-0 flex-1 resize-none border-0 px-1 py-2 text-base leading-6 outline-none sm:text-sm`}
+                />
+                {sending ? (
+                  <Button
+                    className="shrink-0"
+                    variant="secondary"
+                    onClick={() => requestRef.current?.abort()}
+                  >
+                    停止
+                  </Button>
+                ) : (
+                  <Button
+                    className="shrink-0"
+                    onClick={send}
+                    disabled={
+                      !readiness.ready || (!text.trim() && !images.length)
+                    }
+                  >
+                    发送
+                  </Button>
+                )}
+              </div>
+            )}
             {error && (
               <p
                 className={`mt-2 text-xs text-rose-600 ${shortViewport ? "max-h-12 overflow-y-auto" : ""}`}
@@ -1089,8 +1214,7 @@ export default function AITeacher() {
               </p>
             )}
             <p className="ai-composer-note mt-2 text-center text-[11px] text-slate-400">
-              每次请求保留最近 3 张图片，较早图片不再发送，需要时请重新附图。AI
-              可能出错，请核对。
+              {isChineseScope ? 'AI 可能出错，请核对；每次请求最多保留 3 张图片。' : '每次请求保留最近 3 张图片，较早图片不再发送，需要时请重新附图。AI 可能出错，请核对。'}
             </p>
           </div>
         </div>
