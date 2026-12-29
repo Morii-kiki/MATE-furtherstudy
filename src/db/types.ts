@@ -159,8 +159,6 @@ export interface AiConversation {
   topicKey?: string
   /** 语文模式：题目摘要，便于侧边栏搜索 */
   topicSummary?: string
-  /** 是否启用树形对话（默认关闭，线性对话） */
-  treeMode?: boolean
   /** 语文 AI 老师对话类型（自由提问 / 诗歌理解等） */
   dialogType?: string
 }
@@ -173,8 +171,6 @@ export interface AiMessage {
   images?: string[]
   status: 'complete' | 'pending' | 'error'
   createdAt: number
-  /** 树形对话：父消息 ID；为空表示根节点 */
-  parentId?: string
 }
 
 // A lesson is learned only after independent work and delayed reviews; merely
