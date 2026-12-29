@@ -118,9 +118,11 @@ export interface ExamAsset {
   id: string
   attemptId: string
   questionNo: number
-  role: 'answer-photo' | 'answer-drawing' | 'scratch' | 'question-image'
+  role: 'answer-photo' | 'answer-drawing' | 'scratch' | 'scratch-note' | 'question-image'
   dataUrl: string
   mime: string
+  /** 文字思路草稿（role='scratch-note' 时存储） */
+  text?: string
   updatedAt: number
 }
 

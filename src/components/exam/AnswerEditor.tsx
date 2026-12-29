@@ -8,6 +8,7 @@ import { optionsForQuestion } from '../../utils/examAttempt'
 import { compressImage } from '../../utils/image'
 import { gradeSubmission } from '../../utils/grade'
 import PersistentPad from '../PersistentPad'
+import QuestionScratch from './QuestionScratch'
 
 const templates = [
   { label: '极限', value: 'lim(x→a) f(x) = ' }, { label: '导数', value: "f′(x) = " },
@@ -26,7 +27,6 @@ export default function AnswerEditor({ paper, attemptId, question, value, onChan
   const liveResponse = useRef(response)
   liveResponse.current = response
   const [attachments, setAttachments] = useState(false)
-  const [scratch, setScratch] = useState(false)
   const [grading, setGrading] = useState(false)
   const [error, setError] = useState('')
   const [activeStep, setActiveStep] = useState(0)
@@ -37,7 +37,7 @@ export default function AnswerEditor({ paper, attemptId, question, value, onChan
   const assets = useLiveQuery(() => db.examAssets.where('[attemptId+questionNo]').equals([attemptId, question.number]).toArray(), [attemptId, question.number], [])
   const byRole = (role: ExamAsset['role']) => assets.find(asset => asset.role === role)
   const update = (patch: Partial<MathResponse>) => onChange({ ...liveResponse.current, ...patch, grade: undefined })
-  const saveAsset = async (role: ExamAsset['role'], dataUrl: string | null, mime = 'image/jpeg') => {
+  const saveAsset = async (role: ExamAsset['role'], dataUrl: string | null, mime = 'image/jpeg', text?: string) => {
     setError(''); onAssetActivity?.(1)
     try {
       const id = `${attemptId}:${question.number}:${role}`
@@ -47,7 +47,7 @@ export default function AnswerEditor({ paper, attemptId, question, value, onChan
         if (attempt?.serverExamId && (role === 'answer-photo' || role === 'answer-drawing')) {
           await db.table('examAttempts').update(attemptId, { draftToken: crypto.randomUUID(), updatedAt: Date.now() })
         }
-        if (dataUrl) await db.examAssets.put({ id, attemptId, questionNo: question.number, role, dataUrl, mime, updatedAt: Date.now() })
+        if (dataUrl || text) await db.examAssets.put({ id, attemptId, questionNo: question.number, role, dataUrl: dataUrl || '', mime, updatedAt: Date.now(), ...(text === undefined ? {} : { text }) })
         else await db.examAssets.delete(id)
       })
       if (role === 'answer-photo') update({ hasPhoto: Boolean(dataUrl) })
@@ -106,10 +106,17 @@ export default function AnswerEditor({ paper, attemptId, question, value, onChan
         : <div><label htmlFor={`exam-text-${question.number}`} className="mb-2 block text-xs font-semibold text-slate-700">{question.kind === 'writing' ? '作文正文' : question.kind === 'translation' ? '翻译答案' : question.kind === 'fill' ? '填空答案 / 表达式' : '文字答案'}</label><textarea data-testid="exam-answer-input" id={`exam-text-${question.number}`} ref={inputRef} value={response.text || ''} onChange={event => update({ text: event.target.value })} rows={question.kind === 'writing' ? 10 : question.kind === 'fill' ? 3 : 6} placeholder={paper.subject === 'english' ? '直接用键盘输入答案；也可展开手写 / 图片作答。' : '输入最终答案或过程；可使用上方公式模板。'} spellCheck={false} className={`w-full min-w-0 resize-y rounded-xl border border-slate-200 bg-white p-3 text-base leading-7 outline-none focus:border-blue-400 ${paper.subject === 'math' ? 'font-mono' : ''}`} />{paper.subject === 'english' && <div className={`mt-1.5 text-right text-xs tabular-nums ${question.maxWords && countEnglishWords(response.text || '') > question.maxWords ? 'text-amber-700' : 'text-slate-400'}`}>{countEnglishWords(response.text || '')} 个英文词 · {question.maxWords ? `原卷要求不超过 ${question.maxWords} 词${countEnglishWords(response.text || '') > question.maxWords ? '，当前已超出，请检查' : ''}` : question.suggestedWords ? `原卷要求约 ${question.suggestedWords} 词` : '词数要求以原卷为准'}</div>}</div>}
     </div>}
     {question.kind === 'unverified' && <div className="flex flex-wrap gap-1.5">{['A', 'B', 'C', 'D'].map(letter => <button key={letter} disabled={question.kind === 'word-bank' && usedChoices.includes(letter) && response.choice !== letter} title={question.kind === 'word-bank' && usedChoices.includes(letter) && response.choice !== letter ? '该词库选项已用于其他空格' : undefined} aria-pressed={response.choice === letter} onClick={() => update({ choice: letter })} className={`${control} ${response.choice === letter ? '!border-blue-500 !bg-blue-50 !text-blue-700' : ''}`}>{letter}</button>)}<span className="self-center text-[11px] text-slate-400">或先选择正确题型</span></div>}
-    <div className="border-t border-slate-100 pt-3"><button onClick={() => setAttachments(!attachments)} aria-expanded={attachments} className={!options && question.kind !== 'unverified' ? `${control} !border-blue-200 !bg-blue-50 !text-blue-700` : 'text-xs font-medium text-blue-600'}>{attachments ? '收起' : '展开'}{!options && question.kind !== 'unverified' ? '手写作答 / 答案图片' : '可选画板 / 答案图片'}</button>{attachments && <div className="mt-3 space-y-3"><p className="text-[11px] leading-5 text-slate-400">文字与正式手写 / 图片可同时保存。草稿不算答案；自动阅卷是否支持图片以本卷评分配置为准。</p><input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={event => { void upload(event.target.files?.[0], 'answer-photo'); event.target.value = '' }} /><button onClick={() => photoRef.current?.click()} className={control}>{byRole('answer-photo') ? '替换答案图片' : '添加答案图片'}</button>{byRole('answer-photo') && <div><img src={byRole('answer-photo')!.dataUrl} alt="答案图片" className="max-h-48 w-full rounded-xl object-contain" /><button onClick={() => void saveAsset('answer-photo', null)} className="mt-2 text-xs text-slate-500">移除图片</button></div>}<PersistentPad key={`${attemptId}:${question.number}:answer`} initialImage={byRole('answer-drawing')?.dataUrl} onSave={data => void saveAsset('answer-drawing', data)} label="可选正式答案画板" /></div>}</div>
-    <div><button onClick={() => setScratch(!scratch)} aria-expanded={scratch} className="text-xs text-slate-500">{scratch ? '收起' : '展开'}电脑草稿板（不参与 AI 建议）</button>{scratch && <div className="mt-3"><PersistentPad compact key={`${attemptId}:${question.number}:scratch`} initialImage={byRole('scratch')?.dataUrl} onSave={data => void saveAsset('scratch', data)} label="草稿区" /></div>}</div>
+    <div className="border-t border-slate-100 pt-3"><button onClick={() => setAttachments(!attachments)} aria-expanded={attachments} className={!options && question.kind !== 'unverified' ? `${control} !border-blue-200 !bg-blue-50 !text-blue-700` : 'text-xs font-medium text-blue-600'}>{attachments ? '收起' : '展开'}{!options && question.kind !== 'unverified' ? '手写作答 / 答案图片' : '可选画板 / 答案图片'}</button>{attachments && <div className="mt-3 space-y-3"><p className="text-[11px] leading-5 text-slate-400">文字与正式手写 / 图片可同时保存；自动阅卷是否支持图片以本卷评分配置为准。</p><input ref={photoRef} type="file" accept="image/*" className="hidden" onChange={event => { void upload(event.target.files?.[0], 'answer-photo'); event.target.value = '' }} /><button onClick={() => photoRef.current?.click()} className={control}>{byRole('answer-photo') ? '替换答案图片' : '添加答案图片'}</button>{byRole('answer-photo') && <div><img src={byRole('answer-photo')!.dataUrl} alt="答案图片" className="max-h-48 w-full rounded-xl object-contain" /><button onClick={() => void saveAsset('answer-photo', null)} className="mt-2 text-xs text-slate-500">移除图片</button></div>}<PersistentPad key={`${attemptId}:${question.number}:answer`} initialImage={byRole('answer-drawing')?.dataUrl} onSave={data => void saveAsset('answer-drawing', data)} label="可选正式答案画板" /></div>}</div>
+    <QuestionScratch
+      questionNo={question.number}
+      assets={assets}
+      onSaveNote={text => void saveAsset('scratch-note', null, 'text/plain', text || undefined)}
+      onSaveDrawing={data => void saveAsset('scratch', data)}
+      readOnly={readOnly || submitted}
+      defaultOpen={false}
+    />
     </fieldset>
-    {(allowGrading || submitted) && assets.filter(asset => asset.role === 'answer-photo' || asset.role === 'answer-drawing' || asset.role === 'scratch').map(asset => <figure key={asset.id}><figcaption className="mb-2 text-xs text-slate-500">{asset.role === 'scratch' ? '保存的草稿（不参与评分）' : '提交的答案图片'}</figcaption><img src={asset.dataUrl} alt={asset.role === 'scratch' ? '保存的草稿' : '已提交答案图片'} className="max-h-80 w-full rounded-xl border border-slate-200 object-contain" /></figure>)}
+    {(allowGrading || submitted) && assets.filter(asset => asset.role === 'answer-photo' || asset.role === 'answer-drawing').map(asset => <figure key={asset.id}><figcaption className="mb-2 text-xs text-slate-500">提交的答案图片</figcaption><img src={asset.dataUrl} alt="已提交答案图片" className="max-h-80 w-full rounded-xl border border-slate-200 object-contain" /></figure>)}
     {allowGrading && !options && <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3"><p className="text-xs font-semibold text-blue-800">可选 AI 学习建议（非官方评分）</p><p className="mt-1 text-[11px] leading-5 text-slate-500">需上传原题截图；结果不自动计入本卷自评分，可能出错，请结合解析核验。</p><input ref={questionRef} type="file" accept="image/*" className="hidden" onChange={event => { void upload(event.target.files?.[0], 'question-image'); event.target.value = '' }} />{byRole('question-image') && <img src={byRole('question-image')!.dataUrl} alt="原题截图" className="mt-2 max-h-28 w-full object-contain" />}<div className="mt-3 flex gap-2"><button onClick={() => questionRef.current?.click()} className={control}>{byRole('question-image') ? '更换原题截图' : '上传原题截图'}</button><button disabled={grading} onClick={() => void grade()} className="rounded-lg bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-50">{grading ? '获取建议中…' : '获取 AI 建议'}</button></div></div>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</p>}
     {response.grade && <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-6"><div className="font-semibold">{response.grade.ok ? 'AI 学习建议 · 非官方评分' : 'AI 建议失败'}</div>{response.grade.ok && response.grade.score !== undefined && <div className="text-slate-500">AI 内部参考值 {response.grade.score}/100，不代表本题或本卷考试分值。</div>}<p className="whitespace-pre-wrap">{response.grade.comment || response.grade.message}</p></div>}

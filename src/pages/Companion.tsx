@@ -10,6 +10,9 @@ import { pushToast } from '../store/toastStore'
 import clsx from 'clsx'
 import { Button, Dialog } from '../components/ui'
 import QuestionMapEditor from '../components/exam/QuestionMapEditor'
+import QuestionScratch from '../components/exam/QuestionScratch'
+import { openDraftPrintWindow } from '../utils/draftPrint'
+import type { ExamAsset } from '../db/types'
 import { QUESTION_KIND_LABELS, type ExamQuestionKind, type ExamQuestionSpec, type ExamResponse } from '../data/examResponses'
 import './chineseExam.css'
 import './examMapToggle.css'
@@ -252,6 +255,12 @@ const ProgressBar = ({ value, max, tone = 'blue' }: { value: number; max: number
     <span className={`block h-full rounded-full ${tone === 'amber' ? 'bg-amber-500' : 'bg-blue-500'}`} style={{ width: `${max > 0 ? Math.min(100, Math.round(value / max * 100)) : 0}%` }} />
   </div>
 const assetAttemptId = (year: number) => `zh-${year}`
+/** 草稿与思路按每一次作答独立留档，交卷后可回顾历次做题思路。 */
+const scratchAttemptId = (year: number, startedAt: number) => `zh-${year}-${startedAt}`
+async function saveScratchAsset(attemptId: string, questionNo: number, role: ExamAsset['role'], dataUrl: string, text?: string) {
+  const id = `${attemptId}:${questionNo}:${role}`
+  await db.examAssets.put({ id, attemptId, questionNo, role, dataUrl, mime: 'image/jpeg', updatedAt: Date.now(), ...(text === undefined ? {} : { text }) })
+}
 type PdfState = 'checking' | 'ready' | 'missing'
 /** 与数学 Exam.tsx 一致：用 HEAD 探测原卷 PDF 是否真的挂载，缺卷时显示红字并禁止开始计时。 */
 const probePdf = async (url: string): Promise<boolean> => {
@@ -594,7 +603,7 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
           </div>
           <ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600">
             <li>01 · 左侧保留完整原卷与材料，右侧只填电子答案；题干与选项一律以原卷为准，不在答题区重复展示。</li>
-            <li>02 · 选择题点选 A / B / C / D 字母按钮；填空、阅读、应用文与作文键入，自由练习可即时或自主对答案；客观题自动判分，主观题待 AI 判分。</li>
+            <li>02 · 选择题点选 A / B / C / D 字母按钮；填空、阅读、应用文与作文键入，自由练习可即时或自主对答案；每题可留文字思路与手绘草稿，按题号自动保存，交卷后可回顾、打印。</li>
             <li>03 · 作文支持直接打字，也可自备纸张手写后拍照或上传文件。</li>
             <li>04 · 可标记复查题，题号导航支持左／右切换、显隐与加宽答题区。</li>
             <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；模拟考试退出不暂停计时。</li>
@@ -664,6 +673,21 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const [uploadError, setUploadError] = useState('')
   const paper = paperOf(year)
   const assets = useLiveQuery(() => db.examAssets.where('attemptId').equals(assetAttemptId(year)).toArray(), [year]) ?? EMPTY_ASSETS
+  const scratchId = scratchAttemptId(year, draft.startedAt)
+  const scratchAssets = useLiveQuery(() => db.examAssets.where('attemptId').equals(scratchId).toArray(), [scratchId]) ?? EMPTY_ASSETS
+  const printDrafts = () => {
+    const items = paperQuestions(year).map(q => ({
+      label: q.label || `第 ${q.number} 题`,
+      section: q.section,
+      answer: draft.answers[q.number] || '',
+      note: scratchAssets.find(asset => asset.questionNo === q.number && asset.role === 'scratch-note')?.text || '',
+      drawing: scratchAssets.find(asset => asset.questionNo === q.number && asset.role === 'scratch')?.dataUrl || null,
+      reference: hasVerifiedAnswer(q) ? answerOrPending(q) : '',
+    }))
+    if (!openDraftPrintWindow(`${year} 年大学语文真题 · 草稿与思路`, `${modeLabel(draft.mode)} · ${paperTitle(year)}`, items)) {
+      setNotice('浏览器拦截了打印窗口，请允许弹出窗口后重试。')
+    }
+  }
   const assetCounts: Record<number, number> = {}
   for (const asset of assets) assetCounts[asset.questionNo] = (assetCounts[asset.questionNo] || 0) + 1
   const questions = visibleQuestions(year, draft.scope, draft.section)
@@ -901,7 +925,10 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     }
     return <div className="zh-exam min-h-full bg-slate-50 p-5 md:p-9">
       <div className="mx-auto max-w-4xl">
-        <button type="button" className={backPillClass} onClick={onBack}>{backLabel}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={backPillClass} onClick={onBack}>{backLabel}</button>
+          <button type="button" onClick={printDrafts} className={backPillClass}>打印草稿与思路</button>
+        </div>
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
           <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（客观题自动判分，主观题待 AI 判分）' : '练习结果（客观题自动判分，主观题待 AI 判分）'}</h2>
@@ -955,6 +982,14 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                 <p>参考答案：<b className={hasVerifiedAnswer(q) ? 'text-emerald-700' : 'text-slate-500'}>{answerOrPending(q)}</b></p>
               </div>
               {renderEssayAssets(q.number)}
+              <QuestionScratch
+                questionNo={q.number}
+                assets={scratchAssets.filter(asset => asset.questionNo === q.number)}
+                onSaveNote={() => {}}
+                onSaveDrawing={() => {}}
+                readOnly
+                defaultOpen
+              />
               {q.analysis?.trim() && <p className="mt-1 text-xs leading-6 text-slate-500">解析：{q.analysis}</p>}
               {q.type === 'subjective' && <p className="mt-2 text-xs leading-6 text-slate-500">{isEssayQuestion ? '作文正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。' : '主观题正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。'}</p>}
               {q.type !== 'subjective' && !hasVerifiedAnswer(q) && <p className="mt-2 text-xs leading-6 text-slate-500">参考答案待补，不自动判错，请对照原卷 PDF 自行核对。</p>}
@@ -1112,6 +1147,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                       className={`min-h-9 rounded-lg px-2.5 py-1 text-xs ${answerMode === value ? 'bg-blue-600 font-semibold text-white' : 'border border-slate-200 bg-white text-slate-500'}`}>{label}</button>)}
                 </div>}
                 <button type="button" onClick={() => toggleMark(current.number)} className={`rounded-lg border px-3 py-2 text-xs ${marks.includes(current.number) ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 text-slate-500'}`}>{marks.includes(current.number) ? '取消标记' : '标记复查'}</button>
+                <button type="button" onClick={printDrafts} className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:border-blue-300 hover:text-blue-700">打印草稿</button>
               </div>
             </div>
             <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-500">题干与选项以原卷 PDF 为准，本区只填答案；请对照原卷题面选择或作答。</p>
@@ -1132,6 +1168,12 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               })}
             </div>}
             {isMissingStem(current) && <p className="mt-2 text-[11px] text-slate-400">本题题库核验状态未入库，不计入自动得分，也不写入错题本；仍可对照原卷作答留档。</p>}
+            <QuestionScratch
+              questionNo={current.number}
+              assets={scratchAssets.filter(asset => asset.questionNo === current.number)}
+              onSaveNote={text => void saveScratchAsset(scratchId, current.number, 'scratch-note', '', text || undefined)}
+              onSaveDrawing={data => void saveScratchAsset(scratchId, current.number, 'scratch', data || '')}
+            />
               {(current.type === 'blank' || (current.type === 'subjective' && !isEssay(current))) && <>
                 <textarea className="mt-5 w-full min-h-24 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" aria-label={`第 ${current.number} 题答案`} value={draft.answers[current.number] || ''}
                   onChange={event => update({ answers: { ...draft.answers, [current.number]: event.target.value } })}
