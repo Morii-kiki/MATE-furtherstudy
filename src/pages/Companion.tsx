@@ -993,7 +993,12 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     const index = questions.findIndex(item => item.number === questionNumber)
     if (index >= 0) update({ index })
     setMobileTab('answer')
-    updateNav({ panelCollapsed: false, fullWidth: false })
+    // 窄屏点题号后自动收起题号网格，让题目与选项栏直接顶到首屏；桌面端保持分屏不变
+    const narrow = window.matchMedia('(max-width: 1023px)').matches
+    updateNav({ panelCollapsed: false, fullWidth: false, ...(narrow ? { navCollapsed: true } : {}) })
+    requestAnimationFrame(() => {
+      document.getElementById('zh-answer-scroll')?.scrollTo({ top: 0 })
+    })
   }
   const renderNavigation = () => <div className="zh-nav-map rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
     <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -1092,7 +1097,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             <button type="button" onClick={() => updateNav({ panelCollapsed: !nav.panelCollapsed })} className="min-h-9 px-2 text-xs text-slate-500">{nav.panelCollapsed ? '展开答题区 »' : '收起答题区 «'}</button>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <div id="zh-answer-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4">
           {nav.navHidden ? null : nav.navCollapsed ? <button type="button" className="zh-nav-expand" aria-label="展开题号导航" onClick={() => updateNav({ navCollapsed: false })}>展开题号导航 ▾</button> : renderNavigation()}
           <div className={`zh-question-card mt-3 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 ${nav.navCollapsed ? 'mt-2' : ''}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">

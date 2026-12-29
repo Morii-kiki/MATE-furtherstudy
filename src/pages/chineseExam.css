@@ -72,6 +72,7 @@
   .zh-workspace .zh-answer-panel { width: 100%; flex: 1 1 auto; border-left: 0; }
   .zh-workspace .zh-taking-layout[data-full-width="true"] #exam-paper-panel { display: flex; }
   .zh-workspace .zh-answer-heading { flex-wrap: wrap; }
+  .zh-workspace .zh-answer-heading > div:last-child { flex: 1 1 auto; min-width: 0; justify-content: flex-start; }
   .zh-workspace .zh-panel-reopen { top: 104px; }
 }
 /* 小屏：题号区限高，不挤压题干；左右停靠状态色共用同一套 tone，保持一致 */

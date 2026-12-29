@@ -536,12 +536,15 @@ export default function Exam() {
     setMobileTab(next)
     document.getElementById(`exam-${next}-tab`)?.focus()
   }
-  const changeQuestion = (number: number) => { setCurrent(number); setShowMap(false) }
+  const scrollAnswerToTop = () => requestAnimationFrame(() => {
+    document.querySelector('[data-testid="exam-answer-scroll"]')?.scrollTo({ top: 0 })
+  })
+  const changeQuestion = (number: number) => { setCurrent(number); setShowMap(false); scrollAnswerToTop() }
   const patchQuestion = (patch: Partial<ExamQuestionSpec>) => {
     setPaperStructureVersion('custom-v1')
     setQuestionMap(previous => previous.map(question => question.number === current ? { ...question, ...(patch.kind ? { maxWords: undefined, suggestedWords: undefined, note: undefined } : {}), ...patch, verified: false } : question))
   }
-  const move = (delta: number) => { const index = questionMap.findIndex(question => question.number === current); setCurrent(questionMap[Math.max(0, Math.min(questionMap.length - 1, index + delta))].number) }
+  const move = (delta: number) => { const index = questionMap.findIndex(question => question.number === current); setCurrent(questionMap[Math.max(0, Math.min(questionMap.length - 1, index + delta))].number); scrollAnswerToTop() }
   const exitExam = async () => {
     if (submitting.current) { setError('服务器正在接收交卷，请稍候再退出'); return }
     if (!window.confirm(practiceOn ? '结束练习？已作答与核分进度会保存，可随时从真题库继续，练习不计时。' : '退出前保存答卷。倒计时不会暂停，登录账号会自动同步服务器；离线时仅暂存。确定退出吗？')) return
