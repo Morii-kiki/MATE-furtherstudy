@@ -19,11 +19,16 @@ test('2025 Math defaults have checked 5/15/23/26 boundaries', () => {
   assert.equal(map.length, 26)
   for (const [number, kind] of [[5,'choice'],[6,'fill'],[15,'fill'],[16,'calculation'],[23,'calculation'],[24,'comprehensive'],[26,'comprehensive']]) assert.equal(map[number-1].kind, kind)
 })
-test('unverified older Math years never reuse modern question type boundaries', () => {
-  for (const subject of ['math']) for (const year of [2012,2019,2024]) {
-    const map = defaultQuestionMap(paper(`${subject}-${year}`))
-    assert.ok(map.every(value => value.kind === 'unverified' && value.verified === false))
+test('Math 2020–2025 use the checked 26-slot structure; years without data stay unverified', () => {
+  for (const year of [2020, 2021, 2022, 2023, 2024]) {
+    const map = defaultQuestionMap(paper(`math-${year}`))
+    assert.equal(map.length, 26)
+    for (const [number, kind] of [[5,'choice'],[6,'fill'],[15,'fill'],[16,'calculation'],[23,'calculation'],[24,'comprehensive'],[26,'comprehensive']]) assert.equal(map[number-1].kind, kind)
+    assert.ok(map.every(value => value.verified))
   }
+  // 目录外的年份没有原卷核验结构，仍回退到未确认的记录位。
+  const legacy = defaultQuestionMap({ ...paper('math-2020'), id: 'math-2019', year: 2019 })
+  assert.ok(legacy.every(value => value.kind === 'unverified' && value.verified === false))
 })
 test('all old English choice/text and Math responses are retained and answerable', () => {
   for (const value of ['A','G','O','A complete answer.', '已作答', {choice:'B'}, {text:'0'}, {steps:['','lim(x→0) sin(x)/x = 1']}, {hasPhoto:true}, {hasDrawing:true}]) assert.equal(responseAnswered(value), true)
@@ -44,7 +49,7 @@ test('resuming old 60-slot English answers expands without deleting existing rec
 })
 test('custom map survives restore; historical extra-answer slots remain visible', () => {
   const custom = [{number:1,label:'1(1)',section:'自己确认的题型',kind:'calculation',verified:false}]
-  const map = attemptQuestionMap(paper('math-2012'), {questionMap:custom,answers:{1:{steps:['1']},37:{text:'extra'}}})
+  const map = attemptQuestionMap({ ...paper('math-2020'), id: 'math-2012', year: 2012 }, {questionMap:custom,answers:{1:{steps:['1']},37:{text:'extra'}}})
   assert.equal(map.length,2); assert.equal(map[0].label,'1(1)'); assert.equal(map[1].number,37)
   assert.equal(custom.length,1)
 })

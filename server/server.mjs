@@ -616,7 +616,10 @@ const server = http.createServer(async (req, res) => {
 
   const paperMatch = /^\/papers\/(english|math)\/(paper|answer)\/(\d{4})\.pdf$/.exec(url.pathname)
   if (paperMatch && ['GET', 'HEAD'].includes(req.method)) {
-    const file = paperFile(paperMatch[1], paperMatch[2], Number(paperMatch[3]))
+    const external = paperFile(paperMatch[1], paperMatch[2], Number(paperMatch[3]))
+    // 仓库内已挂载的数学原卷优先兜底，避免必须把真题目录放在项目外才能看卷。
+    const bundled = path.join(DIST, 'papers', paperMatch[1], paperMatch[2], `${paperMatch[3]}.pdf`)
+    const file = external && fs.existsSync(external) ? external : fs.existsSync(bundled) ? bundled : external
     if (!file || !fs.existsSync(file)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('未找到对应真题文件')
