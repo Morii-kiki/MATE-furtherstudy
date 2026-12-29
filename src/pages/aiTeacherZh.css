@@ -529,6 +529,8 @@
 .zh-qwen-hero-sub { margin-top: 10px; color: #506078; font-size: 14px; line-height: 1.8; }
 /* 千问式圆角大输入框 */
 .ai-teacher-page.zh-ai-scope .ai-composer.zh-qwen-composer {
+  position: relative;
+  z-index: 20;
   border-top: 0;
   padding: 8px 24px 14px;
 }
@@ -575,6 +577,40 @@
 }
 .zh-qwen-type-pill { color: #245476; border-color: #d8e3e8; background: #eef5f8; }
 .zh-qwen-type-pill:hover, .zh-qwen-chip:hover { border-color: #245476; background: #e3eef2; color: #245476; }
+.zh-qwen-type-wrap { position: relative; flex: none; }
+.zh-qwen-type-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: 268px;
+  max-height: min(320px, 46vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid #d8e3e8;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(24, 44, 69, .14);
+}
+.zh-qwen-type-option {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #182c45;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+.zh-qwen-type-option:hover { background: #f1f5f8; }
+.zh-qwen-type-option.active { background: #e3eef2; color: #245476; }
+.zh-qwen-type-hint { flex: none; color: #506078; font-size: 10.5px; font-weight: 400; }
+.zh-qwen-fold-tip { min-width: 0; color: #506078; font-size: 12px; line-height: 1.5; }
 .zh-qwen-send {
   display: grid;
   place-items: center;
