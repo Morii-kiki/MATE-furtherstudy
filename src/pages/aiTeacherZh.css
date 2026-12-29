@@ -206,8 +206,9 @@
   gap: 6px;
   padding: 10px 12px;
   border-top: 1px solid #e9edf2;
-  color: #94a3b8;
+  color: #64748b;
   font-size: 10.5px;
+  line-height: 1.45;
   text-align: center;
 }
 .ai-wb-side-setting {
@@ -545,6 +546,7 @@
   }
   .ai-welcome.ai-wb-scope[data-mobile-side-open="true"] .zh-ai-side { transform: translateX(0); }
   .ai-welcome.ai-wb-scope .zh-ai-rail { display: none; }
+  .zh-qwen-side-head .zh-qwen-icon { display: none; }
   .ai-wb-menu-btn { display: grid; }
   .ai-wb-topbar { padding: 0 12px; }
   .ai-wb-top-right :is(.ai-segmented, [class*="segmented"]) { display: none; }
@@ -556,8 +558,12 @@
   .ai-welcome.ai-wb-scope .ai-thread-footer { width: calc(100% - 24px); }
 }
 @media (max-width: 460px) {
-  .ai-wb-composer .ai-start-actions { flex-wrap: wrap; }
-  .ai-wb-shortcuts { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding-bottom: 4px; }
+  .ai-wb-shortcuts { flex-wrap: wrap; overflow: visible; justify-content: center; padding-bottom: 0; gap: 6px; }
+  .ai-wb-composer .ai-start-actions { flex-wrap: nowrap; }
+  .ai-wb-composer .ai-start-actions .flex-1 { display: none; }
+  .ai-wb-composer .ai-start-actions .zh-qwen-type-pill { padding: 0 8px; font-size: 11px; }
+  .ai-wb-channel { padding: 0 6px; font-size: 11px; }
+  .ai-wb-composer .ai-start-actions .ai-submit { margin-left: auto; }
 }
 .ai-welcome.ai-wb-scope[data-compact="true"] .ai-wb-topbar { height: 44px; }
 .ai-welcome.ai-wb-scope[data-compact="true"] .ai-wb-start { padding: 4px 0; }

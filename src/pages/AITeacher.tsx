@@ -312,6 +312,13 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const [mode, setMode] = useState<TeachingMode>("引导模式");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const shortViewport = useAdaptiveViewport().height < 500;
+  const [narrowViewport, setNarrowViewport] = useState(() => window.matchMedia("(max-width: 460px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 460px)");
+    const onChange = () => setNarrowViewport(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
   const fileRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -769,7 +776,9 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       <textarea
         ref={inputRef}
         aria-label="给 AI 老师的问题"
-        placeholder={isChinese ? "今天帮你弄懂什么？@ 添加上下文，/ 调用对话类型" : "今天帮你弄懂什么？输入问题，或上传题目截图…"}
+        placeholder={narrowViewport
+          ? (isChinese ? "今天帮你弄懂什么？" : "输入问题或上传题目截图")
+          : (isChinese ? "今天帮你弄懂什么？@ 添加上下文，/ 调用对话类型" : "今天帮你弄懂什么？输入问题，或上传题目截图…")}
         rows={shortViewport ? 1 : 2}
         value={text}
         maxLength={questionLimit}
@@ -820,9 +829,11 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     <header className="ai-wb-topbar">
       <div className="ai-wb-top-left">
         <button type="button" className="ai-wb-icon-btn ai-wb-menu-btn" aria-label="打开侧边栏"
-          title="新对话与历史记录" onClick={() => {
-            if (window.matchMedia("(max-width: 730px)").matches) setMobileSideOpen(value => !value);
-            else setSidebarCollapsed(value => !value);
+          title="新对话与历史记录"           onClick={() => {
+            if (window.matchMedia("(max-width: 730px)").matches) {
+              setSidebarCollapsed(false);
+              setMobileSideOpen(value => !value);
+            } else setSidebarCollapsed(value => !value);
           }}><Glyph name="menu" /></button>
         <span className="ai-wb-top-title">{showWelcome ? "AI 老师" : active?.title || "AI 老师"}</span>
       </div>
