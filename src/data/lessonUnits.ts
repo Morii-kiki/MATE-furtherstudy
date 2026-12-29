@@ -1,11 +1,14 @@
 import type { Course } from '../db/types'
-import type { LessonVisualKind } from '../components/lesson/SceneVisual'
 import { CHINESE_LESSON_UNITS } from './chineseLessonUnits.ts'
 
 /**
- * 四节讲课样板的审核内容。题干与英文短文均为项目自编。
- * 场景只描述可重复的视觉状态；播放器不得把这里的文本当成可执行脚本。
+ * 跟着学讲课的审核内容：四节样板课 + 浙江专升本高等数学完整课程。
+ * 题干、场景与英文短文均为项目自编；场景只描述可重复的视觉状态，
+ * 播放器不得把这里的文本当成可执行脚本。
  */
+import { MATH_FOUNDATION_UNITS } from './lessonUnitsMathFoundation.ts'
+import { MATH_ADVANCED_UNITS } from './lessonUnitsMathAdvanced.ts'
+
 export interface LessonQuestion {
   id: string
   prompt: string
@@ -15,6 +18,23 @@ export interface LessonQuestion {
   misconception: string
 }
 
+export type LessonVisualKind = 'domain' | 'derivative' | 'syntax' | 'reading' | 'math-step' | 'classical-words' | 'classical-syntax'
+
+export type LessonChartKind = 'none' | 'steps' | 'function' | 'limit' | 'sign' | 'area' | 'series' | 'ode' | 'vector'
+
+export interface LessonVisualData {
+  /** 本步对应的主公式或关系式 */
+  formula?: string
+  /** 一句话提示，说明本步在看什么 */
+  caption?: string
+  /** 与 visual.step 对应的分步推演关键行 */
+  lines?: string[]
+  /** 条件或结构标签，按步骤逐步点亮 */
+  terms?: { label: string; tone: 'blue' | 'emerald' | 'amber' | 'violet' }[]
+  /** 配套示意图种类，与公式和推导同步 */
+  chart?: LessonChartKind
+}
+
 export interface LessonScene {
   id: string
   title: string
@@ -22,6 +42,7 @@ export interface LessonScene {
   visual: {
     kind: LessonVisualKind
     step: number
+    data?: LessonVisualData
   }
   checkpoint?: LessonQuestion
 }
@@ -29,6 +50,8 @@ export interface LessonScene {
 export interface LessonUnit {
   id: string
   subject: Course
+  /** 浙江专升本高数考纲模块编号（M0–M9） */
+  moduleCode?: string
   title: string
   subtitle: string
   objective: string
@@ -39,10 +62,11 @@ export interface LessonUnit {
   review: LessonQuestion[]
 }
 
-export const LESSON_UNITS: LessonUnit[] = [
+const PILOT_UNITS: LessonUnit[] = [
   {
     id: 'math-domain-constraints',
     subject: 'math',
+    moduleCode: 'M1',
     title: '函数定义域：把限制条件叠在一起',
     subtitle: '零基础补桥 · 根式与分母',
     objective: '能分别列出根式、分母的限制，再求交集并写成区间。',
@@ -242,6 +266,7 @@ export const LESSON_UNITS: LessonUnit[] = [
   {
     id: 'math-derivative-meaning',
     subject: 'math',
+    moduleCode: 'M3',
     title: '导数的意义：割线怎样变成切线',
     subtitle: '微分学入门 · 瞬时变化率',
     objective: '能把平均变化率与某一点的导数区分开，并用差商求简单函数的切线斜率。',
@@ -839,6 +864,48 @@ export const LESSON_UNITS: LessonUnit[] = [
   ...CHINESE_LESSON_UNITS,
 ]
 
+const MATH_ORDER = [
+  'math-algebra-bridge',
+  'math-domain-constraints',
+  'math-function-composite',
+  'math-limit-existence',
+  'math-limit-computation',
+  'math-derivative-meaning',
+  'math-derivative-rules',
+  'math-lhopital-mean',
+  'math-monotonic-extrema',
+  'math-indefinite-integral',
+  'math-definite-integral',
+  'math-series',
+  'math-ode',
+  'math-vector-geometry',
+] as const
+
+const ALL_UNITS: LessonUnit[] = [...PILOT_UNITS, ...MATH_FOUNDATION_UNITS, ...MATH_ADVANCED_UNITS]
+
+/** 高数按浙江专升本考纲主链排序，英语样板课排在后面。 */
+export const LESSON_UNITS: LessonUnit[] = [
+  ...MATH_ORDER.map((id) => {
+    const unit = ALL_UNITS.find((entry) => entry.id === id)
+    if (!unit) throw new Error(`课程目录缺少 ${id}`)
+    return unit
+  }),
+  ...PILOT_UNITS.filter((unit) => unit.subject !== 'math'),
+]
+
+export const MATH_MODULE_INFO: Record<string, { title: string; weight: string }> = {
+  M0: { title: '零基础补桥', weight: '先修基础' },
+  M1: { title: '函数', weight: '考纲基础' },
+  M2: { title: '极限与连续', weight: '约 20%' },
+  M3: { title: '导数与微分', weight: '微分学约 30%' },
+  M4: { title: '导数应用', weight: '高频综合' },
+  M5: { title: '不定积分', weight: '积分学约 30%' },
+  M6: { title: '定积分与应用', weight: '高频计算' },
+  M7: { title: '级数', weight: '约 15%' },
+  M8: { title: '常微分方程', weight: '约 15%' },
+  M9: { title: '向量与空间解析几何', weight: '约 5%' },
+}
+
 export function getLessonUnit(id: string): LessonUnit | undefined {
   return LESSON_UNITS.find((unit) => unit.id === id)
 }
@@ -864,6 +931,7 @@ export function validateLessonUnits(units: readonly LessonUnit[]): string[] {
       sceneIds.add(scene.id)
       if (!scene.title || !scene.narration) errors.push(`场景讲解不完整：${scene.id}`)
       if (scene.visual.step !== index || !Number.isInteger(scene.visual.step)) errors.push(`视觉步骤须从 0 顺序排列：${scene.id}`)
+      if (scene.visual.kind === 'math-step' && (!scene.visual.data?.lines?.length || !scene.visual.data?.formula)) errors.push(`分步讲解缺少公式或推演行：${scene.id}`)
       sceneKinds.add(scene.visual.kind)
     })
     if (sceneKinds.size !== 1) errors.push(`同一课程的视觉种类不一致：${lesson.id}`)

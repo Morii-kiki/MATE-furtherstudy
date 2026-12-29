@@ -1,10 +1,10 @@
-import type { Course, PracticeType, Question, QuestionSource, Subject } from '../db/types'
-import { historicalQuestions as rawHistoricalReading } from './generated/historical'
-import { english2025ExtendedQuestions } from './practiceEnglish2025'
-import { mathHistoricalQuestions } from './practiceMathHistorical'
-import { simulationQuestions, thirdPartyQuestions } from './practiceSimulations'
-import { CHINESE_PRACTICE_QUESTIONS } from './practiceChinese'
-import { monitoredFetch } from '../utils/clientErrorReporter'
+import type { Course, PracticeType, Question, QuestionSource, Subject } from '../db/types.ts'
+import { historicalQuestions as rawHistoricalReading } from './generated/historical.ts'
+import { english2025ExtendedQuestions } from './practiceEnglish2025.ts'
+import { mathHistoricalQuestions } from './practiceMathHistorical.ts'
+import { simulationQuestions, thirdPartyQuestions } from './practiceSimulations.ts'
+import { CHINESE_PRACTICE_QUESTIONS } from './practiceChinese.ts'
+import { monitoredFetch } from '../utils/clientErrorReporter.ts'
 
 export interface PracticeTypeMeta {
   id: PracticeType

@@ -3,17 +3,24 @@ import { LEARNING_PATH_NODES } from '../utils/learningPath'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db } from '../db/db'
-import type { Course, PracticeType, Question, QuestionSource } from '../db/types'
+import type { PracticeSessionState, PracticeSource, PracticeType, Question, Course } from '../db/types'
 import {
   ALL_QUESTIONS,
   PRACTICE_TYPES,
   SOURCE_META,
-  availabilityFor,
-  buildPracticeQuestions,
   loadPublishedQuestionBank,
-  practicePool,
   type PublishedQuestionBank,
 } from '../data/questions'
+import {
+  LESSON_SOURCE_LABEL,
+  buildPracticeSet,
+  lessonModules,
+  lessonPracticePool,
+  lessonPracticeType,
+  practiceSetPoolSize,
+  practiceSetTypeAvailability,
+} from '../data/lessonPracticeQuestions'
+import { LESSON_UNITS } from '../data/lessonUnits'
 import { XP } from '../utils/xp'
 import { initXp } from '../store/appStore'
 import { Badge, Button, Card, Page, PageHeader, ProgressBar, SegmentedControl, textareaClass } from '../components/ui'
@@ -24,8 +31,9 @@ import { syncQuiet } from '../utils/sync'
 import { todayStr } from '../utils/date'
 import QuestionReportButton from '../components/QuestionReportButton'
 
-type UsableSource = Exclude<QuestionSource, 'generated'>
-type Phase = 'setup' | 'doing' | 'result'
+type UsableSource = PracticeSource
+type Phase = PracticeSessionState['phase']
+const SESSION_ID = 'current'
 
 const TYPE_COLORS: Record<string, string> = {
   blue: 'border-blue-200 bg-blue-50 text-blue-700',
@@ -40,20 +48,25 @@ const TYPE_COLORS: Record<string, string> = {
 
 const DEFAULT_TYPES: Record<Course, PracticeType[]> = {
   english: ['english-reading-choice', 'english-cloze'],
-  math: ['math-choice', 'math-fill'],
+  math: ['math-choice'],
   chinese: ['chinese-choice', 'chinese-fill'],
+}
+
+const DEFAULT_SOURCES: Record<Course, UsableSource[]> = {
+  english: ['historical', 'simulation'],
+  math: ['lesson'],
+  chinese: ['simulation'],
 }
 
 const SUBJECT_COPY: Record<Course, { label: string; subtitle: string; mark: string }> = {
   english: { label: '英语', subtitle: '8 类官方题型', mark: 'EN' },
-  math: { label: '高等数学', subtitle: '4 类官方题型', mark: 'MATH' },
+  math: { label: '高等数学', subtitle: '按讲课内容出题', mark: 'MATH' },
   chinese: { label: '大学语文', subtitle: '4 类官方题型', mark: 'CN' },
 }
 
-const SOURCE_ORDER: UsableSource[] = ['historical', 'simulation', 'third-party']
-const defaultSourcesFor = (subject: Course): UsableSource[] => subject === 'math'
-  ? ['historical', 'simulation', 'third-party']
-  : subject === 'chinese' ? ['simulation'] : ['historical', 'simulation']
+const SOURCE_ORDER: UsableSource[] = ['lesson', 'historical', 'simulation', 'third-party']
+
+const sourceLabel = (source: UsableSource) => source === 'lesson' ? LESSON_SOURCE_LABEL.label : SOURCE_META[source].label
 
 const estimateMinutes = (questions: Question[]) => Math.max(1, Math.round(questions.reduce((sum, question) => sum + (question.estimatedMinutes || 1.5), 0)))
 const formatQuestionAnswer = (question: Question, value?: string) => {
@@ -76,7 +89,9 @@ export default function Practice() {
   const [questionBank, setQuestionBank] = useState<PublishedQuestionBank>({ questions: ALL_QUESTIONS, release: null, source: 'fallback' })
   const [subject, setSubject] = useState<Course>('english')
   const [selectedTypes, setSelectedTypes] = useState<PracticeType[]>(DEFAULT_TYPES.english)
-  const [selectedSources, setSelectedSources] = useState<UsableSource[]>(() => defaultSourcesFor('english'))
+  const [selectedSources, setSelectedSources] = useState<UsableSource[]>(DEFAULT_SOURCES.english)
+  const [moduleCode, setModuleCode] = useState('')
+  const [lessonId, setLessonId] = useState('')
   const [count, setCount] = useState(10)
   const [phase, setPhase] = useState<Phase>('setup')
   const [questions, setQuestions] = useState<Question[]>([])
@@ -90,60 +105,149 @@ export default function Practice() {
   const [reviewSaving, setReviewSaving] = useState<string | null>(null)
   // 已实时写入错题本的题目，结算时不再重复记录。
   const recordedMistakes = useRef<Set<string>>(new Set())
+  const [hydrated, setHydrated] = useState(false)
+  const initialRoute = useRef(routePreset)
+  const appliedRoute = useRef<string | null>(null)
 
   const topic = subject === 'math' ? LEARNING_PATH_NODES.math.find(node => node.id === searchParams.get('topic') && mathTopics[node.id]) : undefined
   const pool = useMemo(() => topic ? questionBank.questions.filter(q => mathTopics[topic.id].has(q.id)) : questionBank.questions, [questionBank.questions, topic])
   const subjectTypes = useMemo(() => PRACTICE_TYPES.filter((item) => item.subject === subject), [subject])
-  const poolSize = useMemo(() => practicePool({ subject, types: selectedTypes, sources: selectedSources }, pool).length, [pool, subject, selectedTypes, selectedSources])
-  const trueCount = useMemo(() => pool.filter((question) => question.subject === subject && question.source === 'historical').length, [pool, subject])
-  const subjectTotal = useMemo(() => pool.filter((question) => question.subject === subject).length, [pool, subject])
+  const scope = useMemo(() => ({ subject, types: selectedTypes, sources: selectedSources, moduleCode, lessonId }), [subject, selectedTypes, selectedSources, moduleCode, lessonId])
+  const poolSize = useMemo(() => practiceSetPoolSize(scope, pool), [scope, pool])
+  const trueCount = useMemo(() => pool.filter((question) => question.subject === subject && question.source === 'historical' && !question.lessonId).length, [pool, subject])
+  const lessonCount = useMemo(() => lessonPracticePool({ subject, moduleCode, lessonId, types: selectedTypes }).length, [subject, moduleCode, lessonId, selectedTypes])
+  const availableModules = useMemo(() => lessonModules(subject), [subject])
+  const availableLessons = useMemo(() => LESSON_UNITS.filter((unit) => unit.subject === subject), [subject])
 
   const selectedMeta = selectedTypes.map((type) => PRACTICE_TYPES.find((item) => item.id === type)).filter(Boolean)
-  const estimated = Math.max(1, Math.round(selectedMeta.reduce((sum, item) => sum + ((item?.officialPoints || 0) / Math.max(1, item?.officialCount || 1)), 0) * Math.min(count, poolSize) / Math.max(1, selectedMeta.length) * 0.65))
+  const minutesPerQuestion = selectedSources.length === 1 && selectedSources[0] === 'lesson'
+    ? 1.5
+    : selectedMeta.reduce((sum, item) => sum + ((item?.officialPoints || 0) / Math.max(1, item?.officialCount || 1)), 0) / Math.max(1, selectedMeta.length) * 0.65
+  const estimated = Math.max(1, Math.round(Math.min(count, poolSize) * minutesPerQuestion))
 
-  useEffect(() => {
-    if (!selectedTypes.some((type) => type.startsWith(subject))) setSelectedTypes(DEFAULT_TYPES[subject])
-  }, [subject, selectedTypes])
-
-  useEffect(() => {
-    const params = new URLSearchParams(routePreset)
+  const applyRoutePreset = (preset: string) => {
+    const params = new URLSearchParams(preset)
     const nextSubject: Course = params.get('subject') === 'math' ? 'math' : params.get('subject') === 'chinese' ? 'chinese' : 'english'
     const requestedTypes = (params.get('types') || '').split(',').filter((type): type is PracticeType => PRACTICE_TYPES.some((item) => item.id === type && item.subject === nextSubject))
-    const preset = params.get('preset')
+    const requestedPreset = params.get('preset')
+    const hasTopic = nextSubject === 'math' && Object.hasOwn(mathTopics, params.get('topic') || '')
     setSubject(nextSubject)
-    setSelectedSources(defaultSourcesFor(nextSubject))
-    if (nextSubject === 'math' && Object.hasOwn(mathTopics, params.get('topic') || '')) {
+    setModuleCode('')
+    setLessonId('')
+    setSelectedSources(hasTopic ? ['historical', 'simulation', 'third-party'] : DEFAULT_SOURCES[nextSubject])
+    if (hasTopic) {
       setSelectedTypes(PRACTICE_TYPES.filter(item => item.subject === 'math').map(item => item.id))
       setCount(5)
-    } else if (preset === 'warmup') {
-      setSelectedTypes(nextSubject === 'english' ? ['english-cloze', 'english-banked-cloze'] : nextSubject === 'chinese' ? ['chinese-choice', 'chinese-fill'] : ['math-choice', 'math-fill'])
-      setSelectedSources(['simulation'])
+    } else if (requestedPreset === 'warmup') {
+      setSelectedTypes(nextSubject === 'english' ? ['english-cloze', 'english-banked-cloze'] : nextSubject === 'chinese' ? ['chinese-choice', 'chinese-fill'] : ['math-choice'])
+      setSelectedSources(nextSubject === 'math' ? ['lesson'] : ['simulation'])
       setCount(5)
-    } else if (preset === 'truth') {
+    } else if (requestedPreset === 'truth') {
       setSelectedTypes(PRACTICE_TYPES.filter((item) => item.subject === nextSubject).map((item) => item.id))
       setSelectedSources(nextSubject === 'chinese' ? ['simulation'] : ['historical'])
       setCount(10)
-    } else if (preset === 'mixed') {
+    } else if (requestedPreset === 'mixed') {
       setSelectedTypes(nextSubject === 'english'
         ? ['english-reading-choice', 'english-reading-match', 'english-cloze', 'english-short-answer']
         : nextSubject === 'chinese'
           ? ['chinese-choice', 'chinese-fill', 'chinese-reading']
           : ['math-choice', 'math-fill', 'math-calculation'])
-      setSelectedSources(defaultSourcesFor(nextSubject))
+      setSelectedSources(nextSubject === 'math' ? ['lesson', 'historical', 'simulation', 'third-party'] : nextSubject === 'chinese' ? ['simulation'] : ['historical', 'simulation'])
       setCount(15)
     } else {
       setSelectedTypes(requestedTypes.length ? requestedTypes : DEFAULT_TYPES[nextSubject])
       const requestedCount = Number(params.get('count'))
-      if (Number.isFinite(requestedCount) && requestedCount >= 5 && requestedCount <= 30) setCount(requestedCount)
+      setCount(Number.isFinite(requestedCount) && requestedCount >= 5 && requestedCount <= 30 ? requestedCount : 10)
     }
     setPhase('setup')
-  }, [routePreset])
+    setQuestions([])
+    setAnswers({})
+    setDrafts({})
+    setRevealed(new Set())
+    setCurrent(0)
+    setXpGained(0)
+    setAddedSet(new Set())
+  }
+
+  /** 返回默认「随机练习」入口或同一科目的练习页时，保留离开时的现场。 */
+  const shouldRestore = (saved: PracticeSessionState, route: string) => {
+    const params = new URLSearchParams(route)
+    const explicitSubject = params.get('subject')
+    if (explicitSubject && explicitSubject !== saved.subject) return false
+    if (route === saved.route) return true
+    const savedParams = new URLSearchParams(saved.route)
+    return !['topic', 'preset', 'types', 'count'].some(key => params.has(key) && params.get(key) !== savedParams.get(key))
+  }
 
   useEffect(() => {
     let active = true
-    void loadPublishedQuestionBank().then((bank) => { if (active) { setQuestionBank(bank); setBankReady(true) } })
+    void Promise.all([loadPublishedQuestionBank(), db.practiceSessions.get(SESSION_ID)]).then(([bank, saved]) => {
+      if (!active) return
+      setQuestionBank(bank)
+      setBankReady(true)
+      if (saved && shouldRestore(saved, initialRoute.current)) {
+        setSubject(saved.subject)
+        setSelectedTypes(saved.selectedTypes?.length ? saved.selectedTypes : DEFAULT_TYPES[saved.subject])
+        setSelectedSources(saved.selectedSources?.length ? saved.selectedSources : DEFAULT_SOURCES[saved.subject])
+        setModuleCode(saved.moduleCode || '')
+        setLessonId(saved.lessonId || '')
+        setCount(saved.count || 10)
+        setPhase(saved.phase || 'setup')
+        setQuestions(saved.questions || [])
+        setAnswers(saved.answers || {})
+        setDrafts(saved.drafts || {})
+        setRevealed(new Set(saved.revealed || []))
+        setCurrent(Math.min(Math.max(0, saved.current || 0), Math.max(0, (saved.questions || []).length - 1)))
+        setXpGained(saved.xpGained || 0)
+        setAddedSet(new Set(saved.addedSet || []))
+      } else {
+        applyRoutePreset(initialRoute.current)
+      }
+      appliedRoute.current = initialRoute.current
+      setHydrated(true)
+    })
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (!hydrated || appliedRoute.current === routePreset) return
+    const params = new URLSearchParams(routePreset)
+    const previous = new URLSearchParams(appliedRoute.current || '')
+    const returning = (!params.get('subject') || params.get('subject') === subject)
+      && !['topic', 'preset', 'types', 'count'].some(key => params.has(key) && params.get(key) !== previous.get(key))
+    appliedRoute.current = routePreset
+    if (!returning) applyRoutePreset(routePreset)
+  }, [hydrated, routePreset, subject])
+
+  // Every answer, draft, reveal and page change is committed immediately so
+  // leaving the page never loses the current practice session.
+  useEffect(() => {
+    if (!hydrated) return
+    const state: PracticeSessionState = {
+      id: SESSION_ID,
+      route: routePreset,
+      subject,
+      phase,
+      selectedTypes,
+      selectedSources,
+      moduleCode,
+      lessonId,
+      count,
+      questions,
+      answers,
+      drafts,
+      revealed: [...revealed],
+      current,
+      xpGained,
+      addedSet: [...addedSet],
+      updatedAt: Date.now(),
+    }
+    void db.practiceSessions.put(state)
+  }, [hydrated, routePreset, subject, phase, selectedTypes, selectedSources, moduleCode, lessonId, count, questions, answers, drafts, revealed, current, xpGained, addedSet])
+
+  useEffect(() => {
+    if (!selectedTypes.some((type) => type.startsWith(subject))) setSelectedTypes(DEFAULT_TYPES[subject])
+  }, [subject, selectedTypes])
 
 
   const toggleType = (type: PracticeType) => {
@@ -153,34 +257,47 @@ export default function Practice() {
   }
 
   const toggleSource = (source: UsableSource) => {
-    setSelectedSources((sources) => sources.includes(source)
-      ? sources.length === 1 ? sources : sources.filter((item) => item !== source)
-      : [...sources, source])
+    setSelectedSources((sources) => {
+      const next = sources.includes(source)
+        ? sources.length === 1 ? sources : sources.filter((item) => item !== source)
+        : [...sources, source]
+      if (next.includes('lesson')) {
+        const lectureType = lessonPracticeType(subject)
+        setSelectedTypes((types) => types.includes(lectureType) ? types : [...types, lectureType])
+      }
+      return next
+    })
   }
 
   const applyPreset = (preset: 'warmup' | 'truth' | 'mixed') => {
     if (preset === 'warmup') {
-      setSelectedTypes(subject === 'english' ? ['english-cloze', 'english-banked-cloze'] : subject === 'chinese' ? ['chinese-choice', 'chinese-fill'] : ['math-choice', 'math-fill'])
-      setSelectedSources(['simulation'])
+      setSelectedTypes(subject === 'english' ? ['english-cloze', 'english-banked-cloze'] : subject === 'chinese' ? ['chinese-choice', 'chinese-fill'] : ['math-choice'])
+      setSelectedSources(subject === 'math' ? ['lesson'] : ['simulation'])
+      setModuleCode('')
+      setLessonId('')
       setCount(5)
     } else if (preset === 'truth') {
       setSelectedTypes(subjectTypes.map((item) => item.id))
       setSelectedSources(subject === 'chinese' ? ['simulation'] : ['historical'])
+      setModuleCode('')
+      setLessonId('')
       setCount(10)
     } else {
       setSelectedTypes(subject === 'english'
         ? ['english-reading-choice', 'english-reading-match', 'english-cloze', 'english-short-answer']
         : subject === 'chinese' ? ['chinese-choice', 'chinese-fill', 'chinese-reading'] : ['math-choice', 'math-fill', 'math-calculation'])
-      setSelectedSources(defaultSourcesFor(subject))
+      setSelectedSources(subject === 'math' ? ['lesson', 'historical', 'simulation', 'third-party'] : subject === 'chinese' ? ['simulation'] : ['historical', 'simulation'])
+      setModuleCode('')
+      setLessonId('')
       setCount(15)
     }
   }
 
   const start = () => {
     if (!bankReady) return
-    const picked = buildPracticeQuestions({ subject, types: selectedTypes, sources: selectedSources, count }, pool)
+    const picked = buildPracticeSet({ ...scope, count }, pool)
     if (!picked.length) {
-      pushToast({ icon: '🔎', title: '当前组合没有可用题目', desc: '请增加题型或题目来源。' })
+      pushToast({ icon: '🔎', title: '当前组合没有可用题目', desc: '请增加题型、题目来源或放宽讲课范围。' })
       return
     }
     if (picked.length < count) {
@@ -337,7 +454,8 @@ export default function Practice() {
     const question = questions[current]
     if (!question) return null
     const typeMeta = PRACTICE_TYPES.find((item) => item.id === question.practiceType)
-    const sourceMeta = question.source && question.source !== 'generated' ? SOURCE_META[question.source] : undefined
+    const lessonQuestion = Boolean(question.lessonId)
+    const sourceMeta = !lessonQuestion && question.source && question.source !== 'generated' ? SOURCE_META[question.source] : undefined
     const chosen = answers[question.id]
     const hasRevealed = revealed.has(question.id)
     const attemptedCount = questions.filter(isAttempted).length
@@ -353,6 +471,7 @@ export default function Practice() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold">{typeMeta?.label || question.section}</span>
+                  {lessonQuestion && <span className="rounded-md bg-blue-500/25 px-2 py-0.5 text-[11px] text-blue-100">跟着学讲课</span>}
                   {sourceMeta && <span className="rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-slate-200">{sourceMeta.shortLabel}</span>}
                   {question.sourceYear && <span className="text-xs text-amber-300">{question.sourceYear} · 第 {question.sourceQuestionNo} 题</span>}
                 </div>
@@ -390,6 +509,8 @@ export default function Practice() {
                   <span>{question.difficulty === 'hard' ? '提高' : question.difficulty === 'basic' ? '基础' : '中等'}</span>
                   <span>·</span>
                   <span>{question.sourceLabel}</span>
+                  {lessonQuestion && question.moduleCode && <span>· {question.moduleCode}</span>}
+                  {lessonQuestion && question.lessonId && <Link to={`/lessons/${question.lessonId}`} className="font-medium text-blue-600 hover:underline">回看讲解 →</Link>}
                 </div>
               </div>
               <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
@@ -411,6 +532,7 @@ export default function Practice() {
                       type="button"
                       key={`${question.id}-${letter}`}
                       data-option={letter}
+                      data-practice-choice={letter}
                       onClick={() => choose(question, letter)}
                       className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left transition ${chosen
                         ? chineseFlow
@@ -478,7 +600,7 @@ export default function Practice() {
 
           <div className="space-y-4 lg:sticky lg:top-8">
             <Card title="答题导航">
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-5 gap-2" data-practice-nav>
                 {questions.map((item, index) => {
                   const active = index === current
                   const attempted = isAttempted(item)
@@ -490,8 +612,9 @@ export default function Practice() {
             </Card>
             <Card title="本题身份" variant="subtle">
               <div className="space-y-3 text-xs leading-5 text-slate-600">
+                {lessonQuestion && <div><Badge color="bg-blue-100 text-blue-800">跟着学讲课</Badge><p className="mt-1">{LESSON_SOURCE_LABEL.description}</p><p className="mt-1 text-slate-500">对应课程：{question.section}</p>{question.lessonId && <Link to={`/lessons/${question.lessonId}`} className="mt-2 inline-block font-medium text-blue-600">打开对应讲课 →</Link>}</div>}
                 {sourceMeta && <div><Badge color={sourceMeta.badge}>{sourceMeta.label}</Badge><p className="mt-1">{sourceMeta.description}</p></div>}
-                {question.source === 'historical' && <div className="flex gap-3 border-t border-slate-200 pt-3"><a href={question.sourcePaperUrl} target="_blank" rel="noreferrer" className="font-medium text-blue-600">查看原卷</a><a href={question.sourceAnswerUrl} target="_blank" rel="noreferrer" className="font-medium text-blue-600">查看答案卷</a></div>}
+                {!lessonQuestion && question.source === 'historical' && <div className="flex gap-3 border-t border-slate-200 pt-3"><a href={question.sourcePaperUrl} target="_blank" rel="noreferrer" className="font-medium text-blue-600">查看原卷</a><a href={question.sourceAnswerUrl} target="_blank" rel="noreferrer" className="font-medium text-blue-600">查看答案卷</a></div>}
               </div>
             </Card>
           </div>
@@ -598,25 +721,33 @@ export default function Practice() {
         <div className="space-y-6">
 
           <section>
-            <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="mt-1 text-lg font-bold text-slate-900">选择要练的题型</h2><p className="mt-1 text-xs text-slate-500">{subject === 'chinese' ? `共 ${subjectTotal} 道语文模拟题` : `已核验 ${trueCount} 道原卷题`}</p></div><div className="flex gap-2 text-xs"><button type="button" onClick={() => applyPreset('warmup')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">5 题热身</button><button type="button" onClick={() => applyPreset('truth')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">{subject === 'chinese' ? '全部题型随机' : '真题随机'}</button><button type="button" onClick={() => applyPreset('mixed')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">混合小测</button></div></div>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="mt-1 text-lg font-bold text-slate-900">选择题目来源</h2><p className="mt-1 text-xs text-slate-500">优先按「跟着学」讲课内容出题，也可切换原卷与模拟题</p></div><div className="flex gap-2 text-xs"><button type="button" onClick={() => applyPreset('warmup')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">5 题热身</button><button type="button" onClick={() => applyPreset('truth')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">{subject === 'chinese' ? '模拟随机' : '真题随机'}</button><button type="button" onClick={() => applyPreset('mixed')} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:border-blue-300">混合小测</button></div></div>
             <div className="grid gap-3 sm:grid-cols-2">
-              {subjectTypes.map((type) => {
-                const selected = selectedTypes.includes(type.id)
-                const available = availabilityFor(subject, type.id, selectedSources, pool)
-                return <button type="button" key={type.id} aria-pressed={selected} onClick={() => toggleType(type.id)} className={`group rounded-2xl border p-4 text-left transition ${selected ? 'border-blue-400 bg-blue-50 shadow-[0_0_0_3px_rgb(37_99_235/0.08)]' : 'border-slate-200 bg-white hover:border-slate-300'}`}><div className="flex items-start gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border text-sm font-bold ${TYPE_COLORS[type.color]}`}>{type.icon}</span><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-3"><span className="font-semibold text-slate-900">{type.label}</span><span className={`grid h-5 w-5 place-items-center rounded-md border text-[11px] ${selected ? 'border-blue-500 bg-blue-500 text-white' : 'border-slate-300 text-transparent'}`}>✓</span></span><span className="mt-1 block text-xs leading-5 text-slate-500">{type.description}</span><span className="mt-3 flex items-center justify-between text-[11px] text-slate-400"><span>正式卷 {type.officialCount} 题 / {type.officialPoints} 分</span><span className={available ? 'text-slate-500' : 'text-rose-500'}>可抽 {available} 题</span></span></span></div></button>
+              {SOURCE_ORDER.map((source) => {
+                const selected = selectedSources.includes(source)
+                const meta = source === 'lesson' ? LESSON_SOURCE_LABEL : SOURCE_META[source]
+                const countForSource = source === 'lesson'
+                  ? lessonPracticePool({ subject, moduleCode, lessonId, types: selectedTypes }).length
+                  : pool.filter((question) => question.subject === subject && question.source === source && !question.lessonId).length
+                const disabled = countForSource === 0 || (source === 'lesson' && !!topic)
+                return <button type="button" key={source} disabled={disabled} aria-pressed={selected} onClick={() => toggleSource(source)} className={`rounded-xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${selected ? source === 'lesson' ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white hover:border-slate-300'}`}><div className="flex items-center justify-between"><span className="text-sm font-semibold">{meta.label}</span><span className={`text-xs ${selected ? 'text-blue-200' : 'text-slate-400'}`}>{countForSource} 题</span></div><p className={`mt-2 text-xs leading-5 ${selected ? 'text-blue-100' : 'text-slate-500'}`}>{meta.description}</p></button>
               })}
             </div>
           </section>
 
+          {selectedSources.includes('lesson') && <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 sm:p-5">
+            <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-base font-bold text-slate-900">讲课范围</h2><p className="mt-1 text-xs text-slate-500">从 {availableLessons.length} 节讲课的课中检查、独立题与复测题中抽题，当前范围内 {lessonCount} 题</p></div><Link to={`/lessons?subject=${subject}`} className="text-xs font-semibold text-blue-700 hover:underline">去看讲课 →</Link></div>
+            {availableModules.length > 0 && <div className="mt-4 flex flex-wrap gap-2">{['', ...availableModules].map((code) => <button type="button" key={code || 'all'} onClick={() => { setModuleCode(code); setLessonId('') }} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${moduleCode === code && !lessonId ? 'border-blue-600 bg-blue-600 text-white' : 'border-blue-200 bg-white text-blue-800 hover:border-blue-400'}`}>{code || '全部模块'}</button>)}</div>}
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs"><label htmlFor="practice-lesson-scope" className="font-medium text-slate-600">指定课程</label><select id="practice-lesson-scope" value={lessonId} onChange={(event) => { setLessonId(event.target.value); setModuleCode('') }} className="min-h-9 max-w-full rounded-lg border border-blue-200 bg-white px-3 py-1 text-xs text-slate-800"><option value="">全部课程（按课程轮转抽题）</option>{availableLessons.map((unit) => <option key={unit.id} value={unit.id}>{unit.moduleCode ? `${unit.moduleCode} · ` : ''}{unit.title}</option>)}</select></div>
+          </section>}
+
           <section>
-            <div className="mb-3"><h2 className="mt-1 text-lg font-bold text-slate-900">选择题目来源</h2></div>
-            <div className="grid gap-3 md:grid-cols-3">
-              {SOURCE_ORDER.map((source) => {
-                const meta = SOURCE_META[source]
-                const selected = selectedSources.includes(source)
-                const countForSource = pool.filter((question) => question.subject === subject && question.source === source).length
-                const disabled = countForSource === 0
-                return <button type="button" key={source} disabled={disabled} onClick={() => toggleSource(source)} className={`rounded-xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${selected ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white hover:border-slate-300'}`}><div className="flex items-center justify-between"><span className="text-sm font-semibold">{meta.label}</span><span className={`text-xs ${selected ? 'text-blue-300' : 'text-slate-400'}`}>{countForSource} 题</span></div><p className={`mt-2 text-xs leading-5 ${selected ? 'text-slate-400' : 'text-slate-500'}`}>{meta.description}</p></button>
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-3"><div><h2 className="mt-1 text-lg font-bold text-slate-900">选择要练的题型</h2><p className="mt-1 text-xs text-slate-500">已核验 {trueCount} 道原卷题 · 讲课配套题均为客观选择题</p></div></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {subjectTypes.map((type) => {
+                const selected = selectedTypes.includes(type.id)
+                const available = practiceSetTypeAvailability({ subject, sources: selectedSources, moduleCode, lessonId }, type.id, pool)
+                return <button type="button" key={type.id} aria-pressed={selected} onClick={() => toggleType(type.id)} className={`group rounded-2xl border p-4 text-left transition ${selected ? 'border-blue-400 bg-blue-50 shadow-[0_0_0_3px_rgb(37_99_235/0.08)]' : 'border-slate-200 bg-white hover:border-slate-300'}`}><div className="flex items-start gap-3"><span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border text-sm font-bold ${TYPE_COLORS[type.color]}`}>{type.icon}</span><span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-3"><span className="font-semibold text-slate-900">{type.label}</span><span className={`grid h-5 w-5 place-items-center rounded-md border text-[11px] ${selected ? 'border-blue-500 bg-blue-500 text-white' : 'border-slate-300 text-transparent'}`}>✓</span></span><span className="mt-1 block text-xs leading-5 text-slate-500">{type.description}</span><span className="mt-3 flex items-center justify-between text-[11px] text-slate-400"><span>正式卷 {type.officialCount} 题 / {type.officialPoints} 分</span><span className={available ? 'text-slate-500' : 'text-rose-500'}>可抽 {available} 题</span></span></span></div></button>
               })}
             </div>
           </section>
@@ -630,10 +761,10 @@ export default function Practice() {
 
             <div><div className="text-xs font-medium text-slate-500">已选题型</div><div className="mt-2 flex flex-wrap gap-1.5">{selectedMeta.map((item) => item && <span key={item.id} className="rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-700">{item.shortLabel}</span>)}</div></div>
 
-            <div><div className="text-xs font-medium text-slate-500">来源构成</div><div className="mt-2 space-y-2">{selectedSources.map((source) => <div key={source} className="flex items-center justify-between text-xs"><span className="text-slate-600">{SOURCE_META[source].label}</span><span className="text-slate-400">已启用</span></div>)}</div></div>
+            <div><div className="text-xs font-medium text-slate-500">来源构成</div><div className="mt-2 space-y-2">{selectedSources.map((source) => <div key={source} className="flex items-center justify-between text-xs"><span className="text-slate-600">{sourceLabel(source)}</span><span className="text-slate-400">已启用</span></div>)}</div></div>
 
             {poolSize < count && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">当前组合只有 {poolSize} 道可判分题目。开始后会按实际库存出题，或增加题型/来源。</div>}
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600">来源标签会跟随每道题展示。公开练习只保留已重编并校正答案的内容，未授权商业机构题不会混入题库。</div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600">每答一题都会即时保存，离开页面再回来仍停在做题位置。来源标签会跟随每道题展示，公开练习不收录未授权商业题库。</div>
             <Button onClick={start} disabled={!bankReady || !poolSize} size="lg" className="w-full">生成这组练习 →</Button>
           </div>
         </Card>

@@ -5,6 +5,7 @@ export type TaskStatus = 'todo' | 'done' | 'skipped'
 export type TaskType = 'vocab' | 'grammar' | 'reading' | 'math' | 'exam' | 'review' | 'other'
 export type QuestionType = 'single' | 'blank' | 'judge'
 export type QuestionSource = 'historical' | 'simulation' | 'third-party' | 'generated'
+export type PracticeSource = Exclude<QuestionSource, 'generated'> | 'lesson'
 export type QuestionDifficulty = 'basic' | 'medium' | 'hard'
 export type PracticeType =
   | 'english-reading-choice'
@@ -220,4 +221,29 @@ export interface Question {
   questionImageUrl?: string
   answerImageUrl?: string
   passage?: string
+  /** 由「跟着学」讲课内容派生出来的配套练习题 */
+  lessonId?: string
+  moduleCode?: string
+  lessonOrigin?: 'checkpoint' | 'independent' | 'review'
+}
+
+/** 随机练习的当前现场：逐题保存，离开页面后回到离开时的位置。 */
+export interface PracticeSessionState {
+  id: string
+  route: string
+  subject: Course
+  phase: 'setup' | 'doing' | 'result'
+  selectedTypes: PracticeType[]
+  selectedSources: PracticeSource[]
+  moduleCode: string
+  lessonId: string
+  count: number
+  questions: Question[]
+  answers: Record<string, string>
+  drafts: Record<string, string>
+  revealed: string[]
+  current: number
+  xpGained: number
+  addedSet: string[]
+  updatedAt: number
 }

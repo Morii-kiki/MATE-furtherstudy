@@ -2,22 +2,41 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LESSON_UNITS, getLessonUnit, validateLessonUnits } from '../src/data/lessonUnits.ts'
 
-test('six lessons have complete and unique structured content', () => {
+test('English, Chinese and Zhejiang math lessons have complete and unique structured content', () => {
   assert.deepEqual(LESSON_UNITS.map((unit) => unit.id), [
+    'math-algebra-bridge',
     'math-domain-constraints',
+    'math-function-composite',
+    'math-limit-existence',
+    'math-limit-computation',
     'math-derivative-meaning',
+    'math-derivative-rules',
+    'math-lhopital-mean',
+    'math-monotonic-extrema',
+    'math-indefinite-integral',
+    'math-definite-integral',
+    'math-series',
+    'math-ode',
+    'math-vector-geometry',
     'english-sentence-core',
     'english-reading-evidence',
     'chinese-classical-words',
     'chinese-classical-syntax',
   ])
   assert.deepEqual(validateLessonUnits(LESSON_UNITS), [])
+  const mathUnits = LESSON_UNITS.filter((unit) => unit.subject === 'math')
+  assert.equal(mathUnits.length, 14, '高数应覆盖 M0–M9 全部考纲模块')
+  assert.deepEqual(new Set(mathUnits.map((unit) => unit.moduleCode)).size, 10)
   for (const unit of LESSON_UNITS) {
     assert.equal(unit.scenes.length, 4)
     assert.ok(unit.independent.length >= 6, `${unit.id} needs two independent rounds of three unseen items`)
     assert.ok(unit.review.length >= 12, `${unit.id} needs at least twelve unseen review items`)
     assert.deepEqual(unit.scenes.map((scene) => scene.visual.step), [0, 1, 2, 3])
     assert.ok(unit.scenes.every((scene) => typeof scene.narration === 'string' && scene.narration.length > 30))
+    if (unit.scenes[0].visual.kind === 'math-step') {
+      assert.ok(unit.scenes.every((scene) => scene.visual.data?.lines?.length === 4 && scene.visual.data?.formula))
+      assert.ok(unit.scenes.filter((scene) => scene.checkpoint).length >= 2)
+    }
   }
 })
 
