@@ -293,11 +293,14 @@ async function fileToDataUrl(file: File): Promise<string> {
   }
 }
 
-function ChineseExamList({ nav, onStart, onResume, onReview, updateSettings }: {
+const recordViewButton = 'min-h-8 shrink-0 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]'
+
+function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, updateSettings }: {
   nav: NavMemory
   onStart: (year: number) => void
   onResume: (draft: ExamDraft) => void
   onReview: (year: number) => void
+  onOpenOverview: (year: number) => void
   updateSettings: (patch: Partial<NavMemory>) => void
 }) {
   const [selectedYear, setSelectedYear] = useState<number>(() => nav.year ?? papers[0]?.year ?? 2025)
@@ -330,10 +333,17 @@ function ChineseExamList({ nav, onStart, onResume, onReview, updateSettings }: {
       {records.length > 0 && <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
         <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
         <div className="zh-record-scroll mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1">
-          {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-slate-500">
-            <span>{paperTitle(item.year)} · {new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
-            <b className="text-sm text-slate-900">{item.score} / {paperFullScore(item.year)}</b>
-          </div>)}
+          {records.map((item, i) => {
+            const draft = loadDraft(item.year)
+            const latestResult = draft?.stage === 'result' && draft.submittedAt === item.submittedAt
+            return <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-slate-500">
+              <span>{paperTitle(item.year)} · {new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟 · 大学语文</span>
+              <div className="flex items-center gap-2">
+                <b className="text-sm text-slate-900">{item.score} / {paperFullScore(item.year)}</b>
+                <button type="button" onClick={() => latestResult ? onReview(item.year) : onOpenOverview(item.year)} className={recordViewButton}>查看</button>
+              </div>
+            </div>
+          })}
         </div>
       </details>}
       {resume && <div className="mt-3 flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center">
@@ -360,10 +370,12 @@ function ChineseExamList({ nav, onStart, onResume, onReview, updateSettings }: {
           </div>
         </div>
         {showUnfinished && <div className="mt-2 divide-y divide-slate-100">
-          {filtered.map(draft => <button key={draft.year} type="button" onClick={() => onResume(draft)} className="block w-full py-2.5 text-left text-xs text-blue-700 hover:underline">
-            {paperTitle(draft.year)}
-            <span className="mt-0.5 block text-slate-500">{new Date(draft.startedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(draft.mode)} · 已答 {answeredOf(draft)} 题 · 大学语文</span>
-          </button>)}
+          {filtered.map(draft => <div key={draft.year} data-testid="unfinished-row" className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-700">
+            <span className="min-w-0 flex-1">{paperTitle(draft.year)}
+              <span className="mt-0.5 block text-slate-500">{new Date(draft.startedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(draft.mode)} · 已答 {answeredOf(draft)} 题 · 大学语文</span>
+            </span>
+            <button type="button" onClick={() => onResume(draft)} className={recordViewButton}>查看</button>
+          </div>)}
           {!filtered.length && <p className="py-2 text-xs text-slate-400">该模式下暂无未结束答卷</p>}
         </div>}
       </section>}
@@ -498,12 +510,14 @@ function ZhQuestionMapEditor({ year }: { year: number }) {
   </div>
 }
 
-function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
+function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onResume, onReview }: {
   year: number
   nav: NavMemory
   updateSettings: (patch: Partial<NavMemory>) => void
   onEnter: (year: number) => void
   onBack: () => void
+  onResume: (draft: ExamDraft) => void
+  onReview: (year: number) => void
 }) {
   const paper = paperOf(year)
   const draft = loadDraft(year)
@@ -540,12 +554,18 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
         <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
         <div className="zh-record-scroll mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1">
           {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-500">
-            <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
-            <b className="text-sm text-slate-900">{item.score} / {fullScore}</b>
+            <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟 · 大学语文</span>
+            <div className="flex items-center gap-2">
+              <b className="text-sm text-slate-900">{item.score} / {fullScore}</b>
+              <button type="button" onClick={() => onReview(year)} className={recordViewButton}>查看</button>
+            </div>
           </div>)}
         </div>
       </details>}
-      {hasUnfinished && <p className="mt-3 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs leading-6 text-[#245476]">有一场未结束的{modeNoun(draft?.mode || nav.mode)} · 答卷已恢复，倒计时按最初截止时间继续；已超时的答卷将自动交卷。（已答 {answeredCountOf(draft!)} 题）</p>}
+      {hasUnfinished && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs leading-6 text-[#245476]">
+        <span>有一场未结束的{modeNoun(draft?.mode || nav.mode)} · 答卷已恢复，倒计时按最初截止时间继续；已超时的答卷将自动交卷。（已答 {answeredCountOf(draft!)} 题）</span>
+        <button type="button" onClick={() => draft && onResume(draft)} className={recordViewButton}>查看</button>
+      </div>}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
         <span className="font-semibold text-blue-700">本卷作答统计</span>
         <span>累计作答 <b className="text-slate-900">{records.length}</b> 次</span>
@@ -606,12 +626,12 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
   </div>
 }
 
-function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
+function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   year: number
   nav: NavMemory
   updateNav: (patch: Partial<NavMemory>) => void
   onBack: () => void
-  onList: () => void
+  backLabel: string
 }) {
   const [draft, setDraft] = useState<ExamDraft>(() => {
     const existing = loadDraft(year)
@@ -867,7 +887,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
     }
     return <div className="zh-exam min-h-full bg-slate-50 p-5 md:p-9">
       <div className="mx-auto max-w-4xl">
-        <button type="button" className="text-xs text-slate-500" onClick={onBack}>← 返回真题库</button>
+        <button type="button" className="text-xs text-slate-500" onClick={onBack}>{backLabel}</button>
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
           <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（自评，非官方成绩）' : '练习结果（自评）'}</h2>
@@ -923,7 +943,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
         </details>}
         <div className="mt-6 flex flex-wrap gap-3">
           <button type="button" className={btn} onClick={restart}>重做本套</button>
-          <button type="button" className={primary} onClick={onList}>返回真题列表</button>
+          <button type="button" className={primary} onClick={onBack}>{backLabel.replace('← ', '')}</button>
         </div>
       </div>
     </div>
@@ -984,7 +1004,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
   return <div className="exam-workspace zh-workspace fixed inset-0 z-50 flex min-w-0 flex-col bg-slate-100 text-slate-900">
     <header className="exam-workspace-header zh-header flex shrink-0 flex-nowrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-0.5 sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <button type="button" onClick={requestBack} className="min-h-11 shrink-0 px-1 text-xs text-slate-500">保存并退出</button>
+        <button type="button" onClick={requestBack} title={backLabel} className="min-h-11 shrink-0 px-1 text-xs text-slate-500">{backLabel.replace('← ', '保存并退出 · ')}</button>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{paperTitle(year)}</h1>
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -1266,35 +1286,44 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
     if (pane) pane.scrollTop = 0
     window.scrollTo(0, 0)
   }
-  const goList = () => { updateNav({ level: 'list', year: null, scrollTop: 0 }); resetScroll() }
-  const goOverview = (year: number) => { updateNav({ level: 'overview', year, scrollTop: 0 }); resetScroll() }
+  const goList = () => { updateNav({ level: 'list', year: null, returnTo: 'list', scrollTop: 0 }); resetScroll() }
+  const goOverview = (year: number, returnTo: 'list' | 'overview' = 'list') => { updateNav({ level: 'overview', year, returnTo, scrollTop: 0 }); resetScroll() }
   const goTaking = (year: number) => {
     const draft = loadDraft(year)
     if (draft?.stage === 'result') clearDraft(year)
-    updateNav({ level: 'taking', year, index: 0, scrollTop: 0 })
+    updateNav({ level: 'taking', year, index: 0, returnTo: 'overview', scrollTop: 0 })
     resetScroll()
   }
-  const goResume = (draft: ExamDraft) => {
-    updateNav({ level: 'taking', year: draft.year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, scrollTop: 0 })
+  const goResume = (draft: ExamDraft, returnTo: 'list' | 'overview' = 'list') => {
+    updateNav({ level: 'taking', year: draft.year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, returnTo, scrollTop: 0 })
     resetScroll()
   }
-  const goReview = (year: number) => {
+  const goReview = (year: number, returnTo: 'list' | 'overview' = 'list') => {
     const draft = loadDraft(year)
     if (!draft || draft.stage !== 'result') return
-    updateNav({ level: 'taking', year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, scrollTop: 0 })
+    updateNav({ level: 'taking', year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, returnTo, scrollTop: 0 })
     resetScroll()
   }
+  /** 从哪进入退出就回哪：列表进 → 回真题库；试卷总览进 → 回该套试卷总览 */
+  const backFromExam = () => {
+    if (nav.returnTo === 'overview' && nav.year !== null) goOverview(nav.year, 'list')
+    else goList()
+  }
+  const backLabel = nav.returnTo === 'overview' ? '← 返回试卷总览' : '← 返回真题库'
 
   if (subject === 'chinese' && section === 'practice') return <ChinesePractice />
   if (subject === 'chinese' && section !== 'exam') return <Navigate to="/study?subject=chinese" replace />
   if (subject === 'chinese' && section === 'exam') {
     const level = nav.year === null ? 'list' : nav.level
     return <div className="academy-list">
-      {level === 'list' && <ChineseExamList nav={nav} onStart={year => goOverview(year)} onResume={goResume} onReview={goReview} updateSettings={updateSettings} />}
+      {level === 'list' && <ChineseExamList nav={nav} onStart={year => goOverview(year, 'list')}
+        onResume={draft => goResume(draft, 'list')} onReview={year => goReview(year, 'list')}
+        onOpenOverview={year => goOverview(year, 'list')} updateSettings={updateSettings} />}
       {level === 'overview' && nav.year !== null && <ChineseExamOverview year={nav.year} nav={nav} updateSettings={updateSettings}
-        onEnter={goTaking} onBack={goList} />}
+        onEnter={goTaking} onBack={goList} onResume={draft => goResume(draft, 'overview')}
+        onReview={year => goReview(year, 'overview')} />}
       {(level === 'taking' || level === 'result') && nav.year !== null && <ChineseExamTaking key={`${nav.year}-${nav.mode}-${nav.scope}-${nav.section}`}
-        year={nav.year} nav={nav} updateNav={updateNav} onBack={() => goOverview(nav.year!)} onList={goList} />}
+        year={nav.year} nav={nav} updateNav={updateNav} onBack={backFromExam} backLabel={backLabel} />}
     </div>
   }
   return <div className="academy-list">

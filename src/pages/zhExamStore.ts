@@ -156,12 +156,14 @@ export type NavMemory = {
   fullWidth: boolean
   /** 练习模式默认对答案方式，随时可调 */
   answerMode: 'instant' | 'manual'
+  /** 进入作答页的来源：列表 → 退回真题库；试卷总览 → 退回该套试卷总览 */
+  returnTo?: 'list' | 'overview'
 }
 export const defaultNavMemory = (): NavMemory => ({
   level: 'list', year: null, mode: 'practice', scope: 'total', section: 'single',
   index: 0, scrollTop: 0, showPaperPdf: false,
   navPosition: 'right', navCollapsed: false, navHidden: false,
-  panelCollapsed: false, fullWidth: false, answerMode: 'instant',
+  panelCollapsed: false, fullWidth: false, answerMode: 'instant', returnTo: 'list',
 })
 
 const readJson = <T>(key: string): T | null => {
@@ -197,6 +199,7 @@ export function loadNavMemory(): NavMemory {
     panelCollapsed: Boolean(saved.panelCollapsed),
     fullWidth: Boolean(saved.fullWidth),
     answerMode: saved.answerMode === 'manual' ? 'manual' : 'instant',
+    returnTo: saved.returnTo === 'overview' ? 'overview' : 'list',
   }
 }
 export function saveNavMemory(patch: Partial<NavMemory>) {
