@@ -32,8 +32,13 @@ let expectedMediaFailure = false
 
 const check = async (name, task) => { await task(); checks.push(name); console.log(`PASS ${name}`) }
 const video = () => page.getByTestId('narrated-lesson-video').locator('video')
+const dismissIntro = async () => {
+  const skip = page.getByRole('button', { name: '跳过引导', exact: true })
+  try { await skip.waitFor({ state: 'visible', timeout: 3500 }); await skip.click() } catch { /* 无引导 */ }
+}
 const goto = async (unit) => {
   await page.goto(`${origin}/lessons/${unit.id}`, { waitUntil: 'networkidle' })
+  await dismissIntro()
   await page.getByRole('heading', { name: unit.title, exact: true }).waitFor()
   await page.getByTestId('narrated-lesson-video').waitFor()
   await page.waitForFunction(() => { const surface = document.querySelector('#app-route-surface'); return surface?.dataset.motionState === 'idle' && !surface.inert })
@@ -115,6 +120,7 @@ try {
   await page.getByLabel('确认密码').fill(password)
   await page.getByRole('button', { name: '注册并登录', exact: true }).click()
   await page.waitForURL(origin + '/')
+  await dismissIntro()
 
   await check('development attribution is readable in settings and does not mark sourced papers', async () => {
     await page.goto(origin + '/settings')

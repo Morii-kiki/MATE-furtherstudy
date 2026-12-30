@@ -1,0 +1,69 @@
+{
+  "id": "math-function-composite",
+  "title": "函数性质、分段与复合",
+  "moduleCode": "M1",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "同一个函数，先看定义域",
+      "captions": [
+        "判断两个函数是否相同，要同时比较定义域与对应关系。",
+        "例如 y=lg x² 的定义域是 x≠0，而 y=2lg x 只在 x>0 有意义，所以它们不是同一个函数。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-function-composite/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-function-composite/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "奇偶性：先对称，再比较",
+      "captions": [
+        "判断奇偶性第一步是检查定义域是否关于原点对称。",
+        "若对称且 f(−x)=f(x) 为偶函数，f(−x)=−f(x) 为奇函数。",
+        "例如 f(x)=√(x−1) 定义域 [1,+∞) 不对称，非奇非偶。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-function-composite/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-function-composite/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "分段函数：按区间选式子",
+      "captions": [
+        "分段函数不是同时用两个式子，而是先看自变量落在哪一段。",
+        "设 f(x)=x²（x≤0），2x+1（x>0）。",
+        "求 f(−1) 时用第一段得 1；",
+        "求 f(1) 时用第二段得 3；",
+        "x=0 属于第一段，f(0)=0。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-function-composite/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-function-composite/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "复合函数：由内向外拆层",
+      "captions": [
+        "复合 y=f(g(x)) 中，g 是内层、f 是外层。",
+        "以 y=ln(sin x) 为例，内层 u=sin x，外层 y=ln u；",
+        "要求 sin x>0，所以定义域是 (2kπ, (2k+1)π)，k∈Z。",
+        "求复合函数值或定义域都要先内层、再外层。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-function-composite/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-function-composite/3-yunxi.mp3"
+      }
+    }
+  ]
+}

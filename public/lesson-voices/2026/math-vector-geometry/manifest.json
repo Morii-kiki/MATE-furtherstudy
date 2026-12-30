@@ -1,0 +1,68 @@
+{
+  "id": "math-vector-geometry",
+  "title": "向量运算、平面与直线",
+  "moduleCode": "M9",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "坐标、模与方向",
+      "captions": [
+        "空间向量 a=(x₁,y₁,z₁) 的模 |a|=√(x₁²+y₁²+z₁²)，例如 a=(1,2,2) 的模为 3。",
+        "单位向量是 a/|a|，它只保留方向、长度为 1。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-vector-geometry/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-vector-geometry/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "数量积判垂直与投影",
+      "captions": [
+        "a·b=x₁x₂+y₁y₂+z₁z₂=|a||b|cosθ。",
+        "两非零向量垂直当且仅当 a·b=0。",
+        "向量 a 在 b 方向上的数量投影为 (a·b)/|b|。",
+        "例 a=(1,2)，b=(2,−1)：",
+        "点积 2−2=0，两者垂直。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-vector-geometry/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-vector-geometry/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "向量积给出法向量",
+      "captions": [
+        "向量积 a×b 同时垂直于 a 与 b，其模 |a×b|=|a||b|sinθ；",
+        "两向量共线当且仅当 a×b=0。",
+        "求过三点的平面法向量时，取平面内两个不共线向量的叉积即可。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-vector-geometry/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-vector-geometry/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "平面、直线与距离",
+      "captions": [
+        "平面 Ax+By+Cz+D=0 的法向量为 n=(A,B,C)；",
+        "直线对称式 (x−x₀)/m=(y−y₀)/n=(z−z₀)/p 的方向向量为 s=(m,n,p)。",
+        "点 (x₀,y₀,z₀) 到平面的距离 d=|Ax₀+By₀+Cz₀+D|/√(A²+B²+C²)。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-vector-geometry/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-vector-geometry/3-yunxi.mp3"
+      }
+    }
+  ]
+}

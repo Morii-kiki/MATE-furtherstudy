@@ -16,6 +16,7 @@ import type {
   AiMessage,
   LessonProgress,
   LessonAttempt,
+  PracticeSessionState,
 } from './types'
 
 export const db = new Dexie(accountDatabaseName) as Dexie & {
@@ -33,6 +34,7 @@ export const db = new Dexie(accountDatabaseName) as Dexie & {
   aiMessages: EntityTable<AiMessage, 'id'>
   lessonProgress: EntityTable<LessonProgress, 'lessonId'>
   lessonAttempts: EntityTable<LessonAttempt, 'id'>
+  practiceSessions: EntityTable<PracticeSessionState, 'id'>
 }
 
 db.version(1).stores({
@@ -102,6 +104,12 @@ db.version(6).stores({ examResults: '++id,&attemptId,subject,date', examAttempts
 db.version(7).stores({
   lessonProgress: 'lessonId, subject, status, nextReviewAt, updatedAt',
   lessonAttempts: 'id, lessonId, exerciseId, kind, reviewStage, createdAt, [lessonId+createdAt]',
+})
+
+// Session state for random practice is kept local and out of DATA_TABLES so it
+// never changes the account sync snapshot schema (v7).
+db.version(8).stores({
+  practiceSessions: 'id, updatedAt',
 })
 
 // Every committed learning mutation schedules a save; callers cannot forget it.

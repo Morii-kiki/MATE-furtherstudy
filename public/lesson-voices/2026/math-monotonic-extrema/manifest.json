@@ -1,0 +1,68 @@
+{
+  "id": "math-monotonic-extrema",
+  "title": "单调性、极值最值与渐近线",
+  "moduleCode": "M4",
+  "voices": [
+    {
+      "id": "xiaoxiao",
+      "label": "晓晓 · 女声",
+      "engine": "zh-CN-XiaoxiaoNeural"
+    },
+    {
+      "id": "yunxi",
+      "label": "云希 · 男声",
+      "engine": "zh-CN-YunxiNeural"
+    }
+  ],
+  "scenes": [
+    {
+      "title": "划分区间，列出导数符号表",
+      "captions": [
+        "求单调区间先找 f′(x)=0 的点和导数不存在的点，用它们把定义域分成若干区间，再在每个区间取一个测试点判断 f′ 的正负。",
+        "f′>0 递增，f′<0 递减。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-monotonic-extrema/0-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-monotonic-extrema/0-yunxi.mp3"
+      }
+    },
+    {
+      "title": "极值看变号，不是只看 f′=0",
+      "captions": [
+        "若 f′ 在经过 x₀ 时由正变负，x₀ 是极大值点；",
+        "由负变正则是极小值点；",
+        "两侧同号就不是极值。",
+        "例如 f(x)=x³ 的 f′(0)=0，但 f′=3x² 始终非负，x=0 不是极值点。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-monotonic-extrema/1-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-monotonic-extrema/1-yunxi.mp3"
+      }
+    },
+    {
+      "title": "闭区间最值与凹凸拐点",
+      "captions": [
+        "闭区间 [a,b] 上的最值要比较所有极值点与两个端点的函数值，不能只看驻点。",
+        "凹凸性看二阶导数：",
+        "f″>0 曲线凹（开口向上），f″<0 曲线凸（开口向下）；",
+        "f″=0 且两侧变号的点是拐点。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-monotonic-extrema/2-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-monotonic-extrema/2-yunxi.mp3"
+      }
+    },
+    {
+      "title": "水平、垂直与斜渐近线",
+      "captions": [
+        "若 lim(x→∞) f(x)=A，则 y=A 是水平渐近线；",
+        "若 x→a 时 f(x)→∞，则 x=a 是垂直渐近线；",
+        "若 lim f(x)/x=k≠0 且 lim[f(x)−kx]=b，则 y=kx+b 是斜渐近线，如 y=x+e^{−x} 的斜渐近线为 y=x。"
+      ],
+      "audio": {
+        "xiaoxiao": "/lesson-voices/2026/math-monotonic-extrema/3-xiaoxiao.mp3",
+        "yunxi": "/lesson-voices/2026/math-monotonic-extrema/3-yunxi.mp3"
+      }
+    }
+  ]
+}
