@@ -13,11 +13,13 @@ import { db } from './db/db'
 import { applyUiMotionPreference } from './utils/uiMotion'
 
 const Companion = lazy(() => import('./pages/Companion'))
+const MathFormulas = lazy(() => import('./components/MathFormulas'))
 function CoursePage({section, children}:{section:string;children:ReactNode}) {
   const loc=useLocation()
   const course=routeCourse(loc.pathname,loc.search)
   if(!course) return <HomePortal />
-  if(course==='chinese' && section!=='study' && section!=='ai-teacher' && section!=='lessons' && section!=='practice' || course==='math' && section==='vocabulary')
+  if(course==='math' && section==='vocabulary') return <div key={course} className="academy-route"><MathFormulas /></div>
+  if(course==='chinese' && section!=='study' && section!=='ai-teacher' && section!=='lessons' && section!=='practice')
     return <Companion key={section+course} section={section} subject={course}/>
   return <div key={course} className="academy-route">{children}</div>
 }

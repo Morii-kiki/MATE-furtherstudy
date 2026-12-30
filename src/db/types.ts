@@ -5,6 +5,7 @@ export type TaskStatus = 'todo' | 'done' | 'skipped'
 export type TaskType = 'vocab' | 'grammar' | 'reading' | 'math' | 'exam' | 'review' | 'other'
 export type QuestionType = 'single' | 'blank' | 'judge'
 export type QuestionSource = 'historical' | 'simulation' | 'third-party' | 'generated'
+export type PracticeSource = Exclude<QuestionSource, 'generated'> | 'lesson'
 export type QuestionDifficulty = 'basic' | 'medium' | 'hard'
 export type PracticeType =
   | 'english-reading-choice'
@@ -55,6 +56,14 @@ export interface StudySession {
   createdAt: number
 }
 
+/** 同题多次做错的记录：每次做错追加一条，不新增错题条目 */
+export interface WrongAttemptRecord {
+  answer?: string
+  wrongAt?: number
+  /** 旧数据没有逐次记录，只保留较早的累计次数 */
+  legacyCount?: number
+}
+
 export interface WrongQuestion {
   questionImageUrl?: string
   answerImageUrl?: string
@@ -73,6 +82,8 @@ export interface WrongQuestion {
   /** 错题来源归类：真题练习 / 平常随机练习；旧记录按 sourceYear 推断 */
   origin?: 'practice' | 'exam'
   lastWrongAnswer?: string
+  /** 每次做错的错答与时间，按先后顺序追加 */
+  wrongHistory?: WrongAttemptRecord[]
   lastReviewAnswer?: string
   lastReviewRating?: WrongReviewRating
   wrongCount: number
@@ -118,7 +129,7 @@ export interface ExamAsset {
   id: string
   attemptId: string
   questionNo: number
-  role: 'answer-photo' | 'answer-drawing' | 'scratch' | 'scratch-note' | 'question-image'
+  role: 'answer-photo' | 'answer-drawing' | 'scratch' | 'scratch-note' | 'question-image' | 'pdf-scratch'
   dataUrl: string
   mime: string
   /** 文字思路草稿（role='scratch-note' 时存储） */
@@ -232,4 +243,29 @@ export interface Question {
   questionImageUrl?: string
   answerImageUrl?: string
   passage?: string
+  /** 由「跟着学」讲课内容派生出来的配套练习题 */
+  lessonId?: string
+  moduleCode?: string
+  lessonOrigin?: 'checkpoint' | 'independent' | 'review'
+}
+
+/** 随机练习的当前现场：逐题保存，离开页面后回到离开时的位置。 */
+export interface PracticeSessionState {
+  id: string
+  route: string
+  subject: Course
+  phase: 'setup' | 'doing' | 'result'
+  selectedTypes: PracticeType[]
+  selectedSources: PracticeSource[]
+  moduleCode: string
+  lessonId: string
+  count: number
+  questions: Question[]
+  answers: Record<string, string>
+  drafts: Record<string, string>
+  revealed: string[]
+  current: number
+  xpGained: number
+  addedSet: string[]
+  updatedAt: number
 }

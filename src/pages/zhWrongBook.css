@@ -1,0 +1,67 @@
+/* 视图/模块切换时缓缓上移淡入，配合主滚动容器平滑回到顶部 */
+@keyframes zh-wb-swap-in {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.zh-wb-swap { animation: zh-wb-swap-in .46s cubic-bezier(.22, .72, .29, 1) both; }
+:root[data-ui-motion-preference="reduced"] .zh-wb-swap { animation: none; }
+@media (prefers-reduced-motion: reduce) { .zh-wb-swap { animation: none; } }
+.zh-wrongbook {
+  color: #1c3b4d;
+  background-image: radial-gradient(circle at 12% 0%, rgba(36, 84, 118, .06), transparent 42%),
+    radial-gradient(circle at 88% 12%, rgba(107, 169, 196, .07), transparent 36%);
+  border-radius: 20px;
+}
+
+.zh-wrongbook .zh-wb-card {
+  background: linear-gradient(180deg, #fbfdfe 0%, #f3f8fb 100%);
+  border-color: #d6e5ec;
+  box-shadow: 0 2px 10px rgba(36, 84, 118, .05);
+}
+
+.zh-wrongbook .zh-wb-subjects a {
+  border: 1px solid #d5e4ec;
+  background: #f1f7fa;
+  color: #3d657a;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.zh-wrongbook .zh-wb-subjects a:hover { background: #e6f0f6; border-color: #aecbd9; }
+.zh-wrongbook .zh-wb-subjects a[aria-current="page"] {
+  border-color: #245476;
+  background: linear-gradient(135deg, #245476, #2f6486);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(36, 84, 118, .2);
+}
+
+.zh-wrongbook .zh-wb-views {
+  background: linear-gradient(135deg, #e4eef4, #eef4f8);
+  border-color: #c8dde8;
+}
+.zh-wrongbook .zh-wb-views button { color: #3d657a; }
+.zh-wrongbook .zh-wb-views button[data-active="true"] {
+  background: linear-gradient(135deg, #245476, #2f6486);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(36, 84, 118, .2);
+}
+
+.zh-wrongbook .zh-wb-cat-card {
+  border: 1px solid #d6e5ec;
+  border-left-width: 4px;
+  border-radius: 16px;
+  padding: 16px;
+  background: linear-gradient(135deg, #fbfdfe 0%, #f2f7fa 100%);
+  box-shadow: 0 2px 8px rgba(36, 84, 118, .04);
+  transition: transform .15s, box-shadow .15s;
+}
+.zh-wrongbook .zh-wb-cat-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(36, 84, 118, .09); }
+
+.zh-wrongbook .zh-wb-advice {
+  background: linear-gradient(120deg, #163c54 0%, #245476 58%, #2f6486 100%);
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 8px 24px rgba(22, 60, 84, .14);
+}
+
+.zh-wrongbook .zh-wb-stat {
+  background: linear-gradient(180deg, #fbfdfe, #f2f7fa);
+  border: 1px solid #d6e5ec;
+}

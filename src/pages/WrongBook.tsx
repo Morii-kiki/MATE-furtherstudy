@@ -17,6 +17,11 @@ import { unlockAchievement } from '../utils/achievements'
 import { todayStr } from '../utils/date'
 import { loadPublishedQuestionBank } from '../data/questions'
 import { units as studyUnits } from '../data/studyUnits'
+import {
+  isZhPendingQuestion, zhQuestionTypeOf, ZhReviewHistory, ZhWrongHistory, type ZhType,
+} from './zhWrongBookExtras'
+import { ZhTodayView, ZhLibraryView, ZhInsightsView, ZhReportView, type ZhViewProps } from './zhWrongBookViews'
+import './zhWrongBook.css'
 
 type View = 'today' | 'library' | 'insights' | 'report'
 type LibraryFilter = 'all' | 'due' | 'weak' | 'stable'
@@ -104,6 +109,7 @@ function WrongOptions({ question }: { question: WrongQuestion }) {
 function askAiTeacherLink(question: WrongQuestion) {
   const lines = ['请按语文答题思路讲解这道题，先讲思路，不要直接给答案。', `题目：${question.question}`]
   if (question.options?.length) lines.push(`选项：${question.options.map((option, index) => `${'ABCD'[index]}. ${option}`).join('；')}`)
+  if (question.subject === 'chinese' && question.passage) lines.push(`原文：${question.passage}`)
   if (question.lastWrongAnswer) lines.push(`我的错答：${question.lastWrongAnswer}`)
   lines.push(`正确答案：${question.answer || '见原卷答案'}`)
   if (question.sourceYear) lines.push(`来源：${question.sourceYear} 真题 · 第 ${question.sourceQuestionNo} 题`)
@@ -140,9 +146,9 @@ function questionCategory(question: WrongQuestion) {
 }
 
 /** 错题分类维度：来源（真题练习 / 平常随机练习）、题型、模块或不分组，随时可调。 */
-const groupLabel = (question: WrongQuestion, dimension: GroupDimension) => {
+const groupLabel = (question: WrongQuestion, dimension: GroupDimension, isZh = false) => {
   if (dimension === 'origin') return wrongOriginOf(question) === 'exam' ? '真题练习' : '平常随机练习'
-  if (dimension === 'type') return question.questionType ? QUESTION_TYPE_LABELS[question.questionType] : '未分类题型'
+  if (dimension === 'type') return isZh ? zhQuestionTypeOf(question) : question.questionType ? QUESTION_TYPE_LABELS[question.questionType] : '未分类题型'
   if (dimension === 'module') return questionCategory(question)
   return '全部错题'
 }
@@ -150,10 +156,12 @@ const dimensionLabel = (dimension: GroupDimension) => GROUP_DIMENSIONS.find(item
 
 export default function WrongBook() {
   const [view, setView] = useState<View>('library')
+  const [zhInitialModule, setZhInitialModule] = useState<ZhType | null>(null)
   const {search}=useLocation()
   const chosen=selectedCourse(search)
   const queueSubject=chosen || 'all'
   const librarySubject=queueSubject
+  const isZh = chosen === 'chinese'
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all')
   const [groupDimension, setGroupDimension] = useState<GroupDimension>(loadGroupDimension)
   const [activeGroup, setActiveGroup] = useState<string | null>(null)
@@ -169,6 +177,8 @@ export default function WrongBook() {
   const [response, setResponse] = useState('')
   const [selectedOption, setSelectedOption] = useState('')
   const [saving, setSaving] = useState(false)
+  const [savingRating, setSavingRating] = useState<WrongReviewRating | null>(null)
+  const [lastFeedback, setLastFeedback] = useState<string | null>(null)
   const addXp = useAppStore((state) => state.addXp)
 
   const allQuestions = useLiveQuery(() => db.wrongQuestions.toArray(), [], [])
@@ -206,7 +216,7 @@ export default function WrongBook() {
   const reportCategories = useMemo<CategoryReport[]>(() => {
     const groups = new Map<string, { subject: Subject; label: string; questions: WrongQuestion[] }>()
     for (const question of wrongQuestions) {
-      const label = groupLabel(question, groupDimension)
+      const label = groupLabel(question, groupDimension, isZh)
       const key = `${question.subject}::${label}`
       const group = groups.get(key) ?? { subject: question.subject, label, questions: [] }
       group.questions.push(question)
@@ -225,7 +235,7 @@ export default function WrongBook() {
         }
       })
       .sort((a, b) => b.weakCount - a.weakCount || b.wrongTotal - a.wrongTotal || a.mastery - b.mastery || b.questions.length - a.questions.length)
-  }, [wrongQuestions, now, groupDimension])
+  }, [wrongQuestions, now, groupDimension, isZh])
   const reportSubjects = courses.filter((subject) => reportCategories.some((category) => category.subject === subject))
   const reportWrongTotal = wrongQuestions.reduce((sum, question) => sum + question.wrongCount, 0)
   const reportWeakTotal = wrongQuestions.filter((question) => getMasteryScore(question) < 55).length
@@ -251,7 +261,7 @@ export default function WrongBook() {
         return true
       })
       .filter((question) => !keyword || `${question.question}${question.answer}${question.tag || ''}`.toLowerCase().includes(keyword))
-      .filter((question) => !activeGroup || groupLabel(question, groupDimension) === activeGroup)
+      .filter((question) => !activeGroup || groupLabel(question, groupDimension, isZh) === activeGroup)
       .sort((a, b) => a.nextReviewAt - b.nextReviewAt)
   }, [wrongQuestions, librarySubject, libraryFilter, query, now, activeGroup, groupDimension])
 
@@ -259,7 +269,7 @@ export default function WrongBook() {
     if (groupDimension === 'none') return [] as { label: string; questions: WrongQuestion[] }[]
     const groups = new Map<string, WrongQuestion[]>()
     for (const question of libraryQuestions) {
-      const label = groupLabel(question, groupDimension)
+      const label = groupLabel(question, groupDimension, isZh)
       const list = groups.get(label) || []
       list.push(question)
       groups.set(label, list)
@@ -289,6 +299,8 @@ export default function WrongBook() {
     setRevealed(false)
     setResponse('')
     setSelectedOption('')
+    setLastFeedback(null)
+    setSavingRating(null)
   }
 
   const closeSession = async (results: SessionResult[]) => {
@@ -312,6 +324,8 @@ export default function WrongBook() {
     setRevealed(false)
     setResponse('')
     setSelectedOption('')
+    setLastFeedback(null)
+    setSavingRating(null)
     syncQuiet()
   }
 
@@ -322,6 +336,7 @@ export default function WrongBook() {
     const rating = reviewRating(match, requested)
     setReviewError('')
     setSaving(true)
+    setSavingRating(requested)
     const reviewedAt = Date.now()
     const schedule = scheduleWrongReview(currentQuestion, rating)
     const nextReviewAt = reviewedAt + schedule.intervalDays * DAY
@@ -364,6 +379,7 @@ export default function WrongBook() {
 
       const nextResults = [...sessionResults, { question: currentQuestion, rating, responseMatched, ...schedule }]
       setSessionResults(nextResults)
+      if (isZh) setLastFeedback(`已记录「${RATING_META[rating].label}」 · 掌握度 ${schedule.masteryBefore}% → ${schedule.masteryAfter}%，${schedule.intervalDays} 天后再复习`)
       if (sessionIndex >= sessionIds.length - 1) await closeSession(nextResults)
       else {
         setSessionIndex((index) => index + 1)
@@ -374,7 +390,7 @@ export default function WrongBook() {
       syncQuiet()
     } catch {
       setReviewError('复习记录未能完整保存，请核对记录后重试。')
-    } finally { setSaving(false) }
+    } finally { setSaving(false); setSavingRating(null) }
   }
 
   const removeQuestion = async (question: WrongQuestion) => {
@@ -395,34 +411,49 @@ export default function WrongBook() {
   if (sessionIds && currentQuestion) {
     const progress = Math.round((sessionResults.length / sessionIds.length) * 100)
     const selectedAnswer = selectedOption || response.trim()
+    const exitSession = () => sessionResults.length ? closeSession(sessionResults) : setSessionIds(null)
+    const sessionQuestions = sessionIds.map((id) => wrongQuestions.find((question) => question.id === id)).filter((question): question is WrongQuestion => Boolean(question))
     return (
-      <Page width="wide" className="space-y-5">
-        <header className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-[var(--shadow-card)] md:px-6">
+      <Page width="wide" className={isZh ? 'zh-wrongbook space-y-5' : 'space-y-5'}>
+        <header className={clsx('rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-[var(--shadow-card)] md:px-6', isZh && 'zh-wb-card')}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
+              {isZh && <button type="button" onClick={exitSession} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#b9d1dd] bg-[#f4f9fb] px-3.5 text-sm font-semibold text-[#245476] shadow-[0_1px_4px_rgba(36,84,118,.08)] transition hover:border-[#8fb4c6] hover:bg-[#e6f1f6]"><span aria-hidden="true" className="text-base leading-none">←</span>{sessionResults.length ? '结束本轮' : '返回今日复习'}</button>}
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-sm font-bold text-white">R</span>
-              <div><h1 className="font-semibold text-slate-950">查漏复习</h1><p className="mt-0.5 text-xs text-slate-400">第 {sessionIndex + 1} 题，共 {sessionIds.length} 题</p></div>
+              <div><h1 className="font-semibold text-slate-950">{isZh ? '今日查漏复习' : '查漏复习'}</h1><p className="mt-0.5 text-xs text-slate-400">第 {sessionIndex + 1} 题，共 {sessionIds.length} 题{isZh ? ` · 已完成 ${sessionResults.length} 题` : ''}</p></div>
             </div>
             <div className="flex items-center gap-4">
               <span className="hidden text-xs text-slate-400 sm:block">先独立回忆，再查看答案</span>
-              <Button
+              {!isZh && <Button
                 variant="quiet"
                 size="sm"
                 onClick={() => sessionResults.length ? closeSession(sessionResults) : setSessionIds(null)}
-              >{sessionResults.length ? '结束本轮' : '退出'}</Button>
+              >{sessionResults.length ? '结束本轮' : '退出'}</Button>}
             </div>
           </div>
-          <div className="mt-4 flex items-center gap-3"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-[width]" style={{ width: `${progress}%` }} /></div><span className="w-9 text-right text-xs font-semibold tabular-nums text-slate-500">{progress}%</span></div>
+          {isZh ? <>
+            <div className="mt-4 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-[#e3edf2]"><div className="h-full rounded-full bg-[#245476] transition-[width] duration-500" style={{ width: `${progress}%` }} /></div><span className="w-9 text-right text-xs font-semibold tabular-nums text-[#245476]">{progress}%</span></div>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="本轮题目进度">
+              {sessionIds.map((id, index) => {
+                const done = index < sessionResults.length
+                const active = index === sessionIndex
+                const result = sessionResults[index]
+                return <span key={id} title={done && result ? `第 ${index + 1} 题：${RATING_META[result.rating].label}` : `第 ${index + 1} 题${active ? '（当前）' : ''}`} className={clsx('flex h-6 min-w-6 items-center justify-center rounded-lg px-1.5 text-[11px] font-semibold tabular-nums', done ? 'bg-[#2b7367] text-white' : active ? 'ring-1 ring-inset ring-[#245476] bg-white text-[#245476]' : 'bg-[#eaf1f6] text-[#7b95a4]')}>{done ? '✓' : index + 1}</span>
+              })}
+            </div>
+          </> : <div className="mt-4 flex items-center gap-3"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-[width]" style={{ width: `${progress}%` }} /></div><span className="w-9 text-right text-xs font-semibold tabular-nums text-slate-500">{progress}%</span></div>}
         </header>
 
+        {isZh && lastFeedback && <div key={lastFeedback} role="status" className="zh-wb-swap flex items-center gap-2 rounded-xl border border-[#cfe4df] bg-[#f0f8f6] px-4 py-2.5 text-sm font-medium text-[#235e55]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2b7367] text-[11px] font-bold text-white">✓</span>{lastFeedback}</div>}
+
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <main className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
+          <main className={clsx('overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-card)]', isZh && 'zh-wb-card')}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 md:px-8">
               <div className="flex items-center gap-2"><SubjectMark subject={currentQuestion.subject} />{currentQuestion.tag && <span className="text-xs text-slate-400">{currentQuestion.tag}</span>}{currentQuestion.sourceYear && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{currentQuestion.sourceYear} 真题 · {currentQuestion.sourceQuestionNo}</span>}</div>
               <div className="text-xs text-slate-400">历史错 {currentQuestion.wrongCount} 次 · 已复习 {currentQuestion.reviewCount} 次</div>
             </div>
 
-            <div className="px-6 py-7 md:px-10 md:py-9">
+            <div key={currentQuestion.id} className={clsx('px-6 py-7 md:px-10 md:py-9', isZh && 'zh-wb-swap')}>
               {currentQuestion.passage && <details className="mb-6 rounded-xl border border-slate-200 bg-slate-50"><summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">查看阅读原文</summary><div className="max-h-64 overflow-y-auto border-t border-slate-200 px-5 py-4 text-sm leading-7 text-slate-600">{currentQuestion.passage}</div></details>}
               <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-600">Active recall</div>
               <h2 className="mt-3 whitespace-pre-line text-xl font-semibold leading-8 text-slate-950">{currentQuestion.question}</h2>
@@ -462,7 +493,7 @@ export default function WrongBook() {
                       {(Object.keys(RATING_META) as WrongReviewRating[]).filter(rating => match !== false || rating === 'again').map((rating) => {
                         const meta = RATING_META[rating]
                         const schedule = scheduleWrongReview(currentQuestion, rating)
-                        return <button key={rating} type="button" disabled={saving} onClick={() => rateQuestion(rating)} className={clsx('rounded-xl border p-4 text-left transition disabled:opacity-50', meta.tone)}><span className="flex items-center gap-2"><i className={clsx('h-2 w-2 rounded-full', meta.dot)} /><strong className="text-sm">{match === false ? '记为答错，继续复习 →' : meta.label}</strong></span><span className="mt-1 block text-[11px] opacity-75">{meta.desc}</span><span className="mt-3 block text-[11px] font-semibold">{schedule.intervalDays} 天后再复习</span></button>
+                        return <button key={rating} type="button" disabled={saving} onClick={() => rateQuestion(rating)} className={clsx('rounded-xl border p-4 text-left transition disabled:opacity-50', meta.tone)}><span className="flex items-center gap-2"><i className={clsx('h-2 w-2 rounded-full', meta.dot)} /><strong className="text-sm">{match === false ? (savingRating === rating ? '正在记录…' : '记为答错，继续复习 →') : savingRating === rating ? '正在记录…' : meta.label}</strong></span><span className="mt-1 block text-[11px] opacity-75">{meta.desc}</span><span className="mt-3 block text-[11px] font-semibold">{schedule.intervalDays} 天后再复习</span></button>
                       })}
                     </div>
                   </section>
@@ -478,6 +509,20 @@ export default function WrongBook() {
               <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-center"><div><strong className="block text-lg text-slate-900">{currentQuestion.consecutiveCorrect ?? 0}</strong><span className="text-[11px] text-slate-400">连续掌握</span></div><div><strong className="block text-lg text-rose-600">{currentQuestion.lapseCount ?? 0}</strong><span className="text-[11px] text-slate-400">复习返错</span></div></div>
             </section>
             <section className="rounded-2xl bg-slate-950 p-5 text-white shadow-[0_16px_32px_rgb(15_23_42/0.14)]"><p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-300">Review rule</p><h2 className="mt-2 font-semibold">真正掌握，不只是看懂</h2><p className="mt-2 text-xs leading-5 text-slate-400">选择题连续两次答对并自评会做，且掌握度达到 80%，才会标记为“稳定掌握”。答错会降低掌握度并缩短复习间隔。</p></section>
+            {isZh && <section className="zh-wb-card rounded-2xl border border-[#d6e5ec] p-4">
+              <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-[#1c3b4d]">本轮题目</h2><span className="text-xs tabular-nums text-[#7b95a4]">已完成 {sessionResults.length} / {sessionIds.length}</span></div>
+              <ol className="mt-3 max-h-80 space-y-1 overflow-y-auto pr-1">
+                {sessionQuestions.map((question, index) => {
+                  const doneResult = sessionResults[index]
+                  const active = index === sessionIndex && !doneResult
+                  return <li key={question.id} className={clsx('flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs', active ? 'bg-[#e6f1f6] font-semibold text-[#245476]' : 'text-[#5d7c8e]')}>
+                    <span className={clsx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold', doneResult ? 'bg-[#2b7367] text-white' : active ? 'bg-[#245476] text-white' : 'bg-[#eaf1f6] text-[#7b95a4]')}>{doneResult ? '✓' : index + 1}</span>
+                    <span className="min-w-0 flex-1 truncate">{question.question}</span>
+                    <span className={clsx('shrink-0 text-[11px]', doneResult ? 'font-semibold text-[#2b7367]' : '')}>{doneResult ? RATING_META[doneResult.rating].label : active ? '进行中' : `掌握 ${getMasteryScore(question)}%`}</span>
+                  </li>
+                })}
+              </ol>
+            </section>}
           </aside>
         </div>
       </Page>
@@ -490,16 +535,16 @@ export default function WrongBook() {
     const again = summary.filter((result) => result.rating === 'again')
     const recoveryRate = reviewRate(summary).label
     return (
-      <Page width="wide" className="space-y-6">
+      <Page width="wide" className={isZh ? 'zh-wrongbook zh-wb-swap space-y-6' : 'space-y-6'}>
         <section className="relative overflow-hidden rounded-3xl bg-slate-950 px-6 py-8 text-white shadow-[0_18px_48px_rgb(15_23_42/0.18)] md:px-10 md:py-10">
           <div className="absolute -right-20 -top-28 h-72 w-72 rounded-full bg-blue-500/20 blur-3xl" />
           <div className="relative grid items-center gap-8 md:grid-cols-[180px_minmax(0,1fr)]">
-            <div className="mx-auto flex h-40 w-40 flex-col items-center justify-center rounded-full border-[10px] border-white/10 bg-white/5"><strong className="text-5xl tracking-[-0.05em]">{recoveryRate}</strong><span className="mt-1 text-xs text-slate-400">选择题正确率</span></div>
+            <div className="mx-auto flex h-40 w-40 flex-col items-center justify-center rounded-full border-[10px] border-white/10 bg-white/5"><strong className="text-5xl tracking-[-0.05em]">{recoveryRate}</strong><span className="mt-1 text-xs text-slate-400">{isZh ? '客观题正确率' : '选择题正确率'}</span></div>
             <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-300">Review complete</p><h1 className="mt-2 text-3xl font-bold tracking-[-0.03em]">这轮复习有结果了</h1><p className="mt-2 text-sm leading-6 text-slate-300">{again.length ? `仍有 ${again.length} 道题需要重新学习，系统已安排明天再次出现。` : '没有遗留的完全不会题，继续按计划复习即可。'}</p><div className="mt-6 grid max-w-xl grid-cols-3 gap-3">{[['自评会做', mastered.length, 'text-emerald-300'], ['仍模糊', hard.length, 'text-amber-300'], ['需重学', again.length, 'text-rose-300']].map(([label, value, tone]) => <div key={label} className="rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3"><strong className={clsx('block text-2xl tabular-nums', tone)}>{value}</strong><span className="text-[11px] text-slate-400">{label}</span></div>)}</div></div>
           </div>
         </section>
         <div className="flex flex-wrap gap-3"><Button onClick={() => { setSummary(null); setView('today') }} size="lg">返回今日复习</Button>{again.length > 0 && <Button onClick={() => startSession(again.map((result) => result.question))} variant="danger" size="lg">立即重练薄弱题</Button>}<button onClick={() => { setSummary(null); setView('insights') }} className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50">查看效果分析</button><button onClick={() => { setSummary(null); setView('report') }} className="h-11 rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50">查看错题分类报告</button></div>
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]"><div className="border-b border-slate-100 px-6 py-4"><h2 className="font-semibold text-slate-950">本轮复习明细</h2><p className="mt-1 text-xs text-slate-400">每道题的掌握度变化和下次复习安排。</p></div><div className="divide-y divide-slate-100">{summary.map((result) => <div key={result.question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[minmax(0,1fr)_130px_130px] sm:items-center"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{result.question.question}</p><span className="mt-1 block text-xs text-slate-400">{RATING_META[result.rating].label}</span></div><div className="text-xs text-slate-500">掌握度 <strong className="ml-1 text-slate-900">{result.masteryBefore}% → {result.masteryAfter}%</strong></div><div className="text-xs text-slate-500"><strong className="text-slate-900">{result.intervalDays} 天后</strong>再复习</div></div>)}</div></section>
+        <section className={clsx('overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]', isZh && 'zh-wb-card')}><div className="border-b border-slate-100 px-6 py-4"><h2 className="font-semibold text-slate-950">本轮复习明细</h2><p className="mt-1 text-xs text-slate-400">每道题的掌握度变化和下次复习安排。</p></div><div className="divide-y divide-slate-100">{summary.map((result) => <div key={result.question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[minmax(0,1fr)_130px_130px] sm:items-center"><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{result.question.question}</p><span className="mt-1 block text-xs text-slate-400">{RATING_META[result.rating].label}</span></div><div className="text-xs text-slate-500">掌握度 <strong className="ml-1 text-slate-900">{result.masteryBefore}% → {result.masteryAfter}%</strong></div><div className="text-xs text-slate-500"><strong className="text-slate-900">{result.intervalDays} 天后</strong>再复习</div></div>)}</div></section>
       </Page>
     )
   }
@@ -516,14 +561,17 @@ export default function WrongBook() {
   const outcomeCounts = (Object.keys(RATING_META) as WrongReviewRating[]).map((rating) => ({ rating, count: reviews.filter((review) => review.rating === rating).length }))
 
   const renderExpanded = (question: WrongQuestion) => <div className="border-t border-slate-100 bg-slate-50/70 px-6 py-5 md:pl-[84px]">
+    {isZh && question.passage && <details open className="mb-3 rounded-xl border border-[#dce9ef] bg-[#f6fafc]"><summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-[#245476]">原文</summary><div className="max-h-44 overflow-y-auto border-t border-[#dce9ef] px-3 py-2.5 text-xs leading-6 whitespace-pre-line text-[#466476]">{question.passage}</div></details>}
     {question.sourceYear && <div className="mb-3 text-xs font-semibold text-amber-700">{question.sourceYear} 真题 · 第 {question.sourceQuestionNo} 题</div>}
     <p className="mb-3 whitespace-pre-line text-sm font-medium leading-6 text-slate-800">{question.question}</p>
     <WrongOptions question={question} />
-    <div className="grid gap-4 lg:grid-cols-2"><div><span className="text-xs text-slate-400">参考答案</span><p className="mt-1 whitespace-pre-line text-sm font-semibold leading-6 text-emerald-700">{question.answer || '暂无结构化答案'}</p>{question.lastWrongAnswer && <p className="mt-3 text-xs text-rose-500">练习时错误答案：{question.lastWrongAnswer}</p>}</div>{question.analysis && <div><span className="text-xs text-slate-400">解析</span><p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{question.analysis}</p></div>}</div>
+    <div className="grid gap-4 lg:grid-cols-2"><div><span className="text-xs text-slate-400">参考答案</span><p className="mt-1 whitespace-pre-line text-sm font-semibold leading-6 text-emerald-700">{question.answer || '暂无结构化答案'}</p>{question.lastWrongAnswer && <p className="mt-3 text-xs text-rose-500">{isZh ? '最近错答' : '练习时错误答案'}：{question.lastWrongAnswer}</p>}</div>{question.analysis && <div><span className="text-xs text-slate-400">解析</span><p className="mt-1 whitespace-pre-line text-sm leading-6 text-slate-600">{question.analysis}</p></div>}</div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
       {question.subject === 'chinese' && <Link to={askAiTeacherLink(question)} className="inline-flex min-h-8 items-center rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]">问 AI 老师讲这题 →</Link>}
       <button onClick={() => removeQuestion(question)} onBlur={() => setTimeout(() => setRemoveConfirmId(null), 150)} className={clsx('rounded-lg px-3 py-2 text-xs font-medium transition', removeConfirmId === question.id ? 'bg-rose-600 text-white' : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600')}>{removeConfirmId === question.id ? '再次点击确认移除' : '从错题本移除'}</button>
     </div>
+    {isZh && <div className="mt-4"><h4 className="mb-2 text-xs font-semibold text-[#245476]">做错记录</h4><ZhWrongHistory question={question} /></div>}
+    {isZh && <div className="mt-4"><h4 className="mb-2 text-xs font-semibold text-[#245476]">最近复习记录</h4><ZhReviewHistory reviews={reviews} questionId={question.id} limit={3} /></div>}
   </div>
 
   const renderQuestionRow = (question: WrongQuestion) => {
@@ -532,17 +580,17 @@ export default function WrongBook() {
       <div className="flex items-center gap-4 px-5 py-4 md:px-6">
         <SubjectMark subject={question.subject} />
         <button className="min-w-0 flex-1 text-left" onClick={() => setExpandedId(open ? null : question.id!)}>
-          <p className="line-clamp-2 text-sm font-medium leading-6 text-slate-800">{question.question}</p>
+          <p className={clsx('text-sm font-medium leading-6 text-slate-800', isZh ? 'line-clamp-1' : 'line-clamp-2')}>{question.question}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
             <span className={question.nextReviewAt <= now ? 'text-rose-600' : 'text-slate-400'}>{dueText(question.nextReviewAt, now)}</span>
             <span className="text-slate-300">·</span>
             <span className="text-slate-400">复习 {question.reviewCount} 次</span>
-            {groupDimension !== 'none' && <><span className="text-slate-300">·</span><span className="font-medium text-[#245476]">{groupLabel(question, groupDimension)}</span></>}
+            {groupDimension !== 'none' && <><span className="text-slate-300">·</span><span className="font-medium text-[#245476]">{groupLabel(question, groupDimension, isZh)}</span></>}
             {question.sourceYear && <><span className="text-slate-300">·</span><span className="font-medium text-amber-700">{question.sourceYear} 真题 · 第 {question.sourceQuestionNo} 题</span></>}
             {question.lastReviewRating && <><span className="text-slate-300">·</span><span className="text-slate-400">上次：{RATING_META[question.lastReviewRating].label}</span></>}
           </div>
         </button>
-        <div className="hidden md:block"><MasteryBar question={question} compact /></div>
+        <div className="hidden md:block">{isZh && isZhPendingQuestion(question) ? <span className="rounded-md bg-[#edf3f7] px-2 py-0.5 text-[11px] font-medium text-[#6c899a]">待 AI 判分</span> : <MasteryBar question={question} compact />}</div>
         <Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button>
         <button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button>
       </div>
@@ -550,24 +598,32 @@ export default function WrongBook() {
     </div>
   }
 
+  const zhViewProps: ZhViewProps = {
+    questions: wrongQuestions, reviews, now, daySeries, outcomeCounts,
+    weekLabel: week.label, stableQuestions, todayReviewsCount: todayReviews.length,
+    startSession, removeQuestion, removeConfirmId, renderQuestionRow,
+    initialModule: zhInitialModule,
+    onOpenModule: (type) => { setZhInitialModule(type); setView('library') },
+  }
+
   return (
-    <Page width="wide" className="space-y-6">
+    <Page width="wide" className={isZh ? 'zh-wrongbook space-y-6' : 'space-y-6'}>
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-col items-start gap-3">
-          {chosen === 'chinese' && <Link to="/study?subject=chinese" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#d8e3e8] bg-white px-3 text-sm font-semibold text-[#245476] transition hover:bg-[#e3eef2]">← 返回语文学习中心</Link>}
-          <nav aria-label="错题学科" className="flex flex-wrap items-center gap-2 text-sm">
+          {chosen === 'chinese' && <Link to="/study?subject=chinese" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#b9d1dd] bg-white px-4 text-sm font-semibold text-[#245476] shadow-[0_1px_4px_rgba(36,84,118,.08)] transition hover:border-[#8fb4c6] hover:bg-[#eaf1f6]"><span aria-hidden="true" className="text-base leading-none">←</span>返回语文学习中心</Link>}
+          <nav aria-label="错题学科" className={clsx('flex flex-wrap items-center gap-2 text-sm', isZh && 'zh-wb-subjects')}>
             {[undefined,...courses].map(id=><Link key={id??'all'} to={id?'/wrongbook?subject='+id:'/wrongbook'}
               aria-current={chosen===id?'page':undefined} className={chosen===id?'rounded-full bg-blue-600 px-4 py-2 text-white':'rounded-full bg-white px-4 py-2 text-slate-600'}>
               {id? labels[id]:'全部'}　{id?allQuestions.filter(q=>q.subject===id).length:allQuestions.length}
             </Link>)}
           </nav>
         </div>
-        <nav className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" aria-label="错题本视图">
-          {[{ value: 'today' as const, label: '今日复习' }, { value: 'library' as const, label: '全部错题' }, { value: 'insights' as const, label: '效果分析' }, { value: 'report' as const, label: '错题报告' }].map((item) => <button key={item.value} type="button" onClick={() => setView(item.value)} className={clsx('h-9 rounded-lg px-4 text-sm font-medium transition', view === item.value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900')}>{item.label}</button>)}
+        <nav className={clsx('inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1', isZh && 'zh-wb-views')} aria-label="错题本视图">
+          {[{ value: 'today' as const, label: '今日复习' }, { value: 'library' as const, label: '全部错题' }, { value: 'insights' as const, label: '效果分析' }, { value: 'report' as const, label: '错题报告' }].map((item) => <button key={item.value} type="button" data-active={view === item.value} onClick={() => { if (item.value === 'library') setZhInitialModule(null); setView(item.value) }} className={clsx('h-9 rounded-lg px-4 text-sm font-medium transition', view === item.value ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-900')}>{item.label}</button>)}
         </nav>
       </header>
 
-      {view === 'today' && (
+      {view === 'today' && (isZh ? <ZhTodayView {...zhViewProps} /> : (
         <>
           <section className="relative overflow-hidden rounded-3xl bg-[#204762] px-6 py-7 text-white md:px-9 md:py-9">
             <div className="absolute -right-20 -top-28 h-72 w-72 rounded-full bg-blue-500/20 blur-3xl" />
@@ -594,11 +650,12 @@ export default function WrongBook() {
             </aside>
           </div>
         </>
-      )}
+      ))}
 
-      {view === 'library' && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
-          <div className="border-b border-slate-100 p-5 md:p-6"><div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="font-semibold text-slate-950">全部错题</h2><p className="mt-1 text-xs text-slate-400">搜索、筛选并随时发起单题复习。</p></div><div className="flex flex-col gap-2 sm:flex-row"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题目、答案或标签" className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:shadow-[var(--focus-ring)] sm:w-64" /></div></div><div className="mt-4 flex flex-wrap gap-2">{([{ value: 'all', label: `全部 ${wrongQuestions.length}` }, { value: 'due', label: `已到期 ${dueQuestions.length}` }, { value: 'weak', label: `薄弱 ${wrongQuestions.filter((question) => getMasteryScore(question) < 55).length}` }, { value: 'stable', label: `稳定掌握 ${stableQuestions.length}` }] as const).map((item) => <button key={item.value} onClick={() => setLibraryFilter(item.value)} className={clsx('rounded-full px-3 py-1.5 text-xs font-medium transition', libraryFilter === item.value ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}</div>
+      {view === 'library' && (isZh ? <ZhLibraryView {...zhViewProps} /> : (
+        <div className="space-y-5">
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]">
+          <div className="border-b border-slate-100 p-5 md:p-6"><div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="font-semibold text-slate-950">全部错题</h2><p className="mt-1 text-xs text-slate-400">搜索、筛选并随时发起单题复习。</p></div><div className="flex flex-col gap-2 sm:flex-row"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索题目、答案或标签" className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:shadow-[var(--focus-ring)] sm:w-64" /></div></div><div className="mt-4 flex flex-wrap gap-2">{([{ value: 'all', label: `全部 ${wrongQuestions.length}` }, { value: 'due', label: `已到期 ${dueQuestions.length}` }, { value: 'weak', label: `薄弱 ${wrongQuestions.filter((question) => getMasteryScore(question) < 55).length}` }, { value: 'stable', label: `稳定掌握 ${stableQuestions.length}` }] as const).map((item) => <button key={item.value} data-active={libraryFilter === item.value} onClick={() => setLibraryFilter(item.value)} className={clsx('rounded-full px-3 py-1.5 text-xs font-medium transition', libraryFilter === item.value ? 'bg-slate-950 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}</div>
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3" data-testid="wrong-group-dimension">
             <span className="text-xs font-semibold text-slate-500">分类方式</span>
             {GROUP_DIMENSIONS.map(item => <button key={item.value} type="button" aria-pressed={groupDimension === item.value} onClick={() => changeGroupDimension(item.value)} className={clsx('rounded-lg px-3 py-1.5 text-xs font-medium transition', groupDimension === item.value ? 'bg-[#245476] text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200')}>{item.label}</button>)}
@@ -629,17 +686,18 @@ export default function WrongBook() {
               </div>
             )
           ) : <div className="px-6 py-16 text-center"><div className="text-3xl">⌕</div><h3 className="mt-3 font-semibold text-slate-900">{wrongQuestions.length ? '没有符合条件的错题':'还没有错题'}</h3><p className="mt-1 text-sm text-slate-400">试试调整搜索词或筛选条件。</p></div>}
-        </section>
-      )}
+          </section>
+        </div>
+      ))}
 
-      {view === 'insights' && (
+      {view === 'insights' && (isZh ? <ZhInsightsView {...zhViewProps} /> : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[
             ['累计复习', reviews.length, '所有可追踪复习事件', 'bg-blue-50 text-blue-600'],
             ['选择题正确率', week.label, week.total ? `${week.right}/${week.total} 次答对` : '暂无可核验选择题', 'bg-emerald-50 text-emerald-600'],
             ['稳定掌握', stableQuestions.length, '连续正确且掌握度 ≥ 80%', 'bg-violet-50 text-violet-600'],
             ['复习返错', reviews.filter((review) => review.rating === 'again').length, '复习后仍未想起的次数', 'bg-rose-50 text-rose-600'],
-          ].map(([label, value, note, tone]) => <section key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]"><span className={clsx('inline-flex rounded-lg px-2.5 py-1 text-[11px] font-semibold', tone)}>{label}</span><strong className="mt-4 block text-3xl tracking-[-0.04em] text-slate-950">{value}</strong><p className="mt-1 text-xs text-slate-400">{note}</p></section>)}</div>
+          ].map(([label, value, note, tone]) => <section key={label} className={clsx('rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]', isZh && 'zh-wb-stat')}><span className={clsx('inline-flex rounded-lg px-2.5 py-1 text-[11px] font-semibold', tone)}>{label}</span><strong className="mt-4 block text-3xl tracking-[-0.04em] text-slate-950">{value}</strong><p className="mt-1 text-xs text-slate-400">{note}</p></section>)}</div>
 
           {reviews.length ? <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[var(--shadow-card)]"><div><h2 className="font-semibold text-slate-950">近 7 天复习趋势</h2><p className="mt-1 text-xs text-slate-400">蓝色为复习总量，绿色为系统核对正确的选择题数量。</p></div><div className="mt-8 flex h-52 items-end gap-3 border-b border-slate-200 px-1">{daySeries.map((day) => <div key={day.label} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><div className="flex h-[170px] w-full max-w-12 items-end justify-center gap-1"><div title={`${day.total} 次复习`} className="w-3 rounded-t bg-blue-200" style={{ height: `${Math.max(day.total ? 8 : 0, (day.total / maxDayReviews) * 100)}%` }} /><div title={`${day.recovered} 次答对`} className="w-3 rounded-t bg-emerald-500" style={{ height: `${Math.max(day.recovered ? 8 : 0, (day.recovered / maxDayReviews) * 100)}%` }} /></div><span className="text-[10px] text-slate-400">{day.label}</span></div>)}</div></section>
@@ -648,9 +706,9 @@ export default function WrongBook() {
 
           {weakQuestions.length > 0 && <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[var(--shadow-card)]"><div className="flex items-center justify-between border-b border-slate-100 px-6 py-4"><div><h2 className="font-semibold text-slate-950">反复失分题</h2><p className="mt-1 text-xs text-slate-400">按掌握度和返错次数排序，建议优先回到知识点重学。</p></div><Button onClick={() => startSession(weakQuestions.slice(0, 10))} variant="secondary" size="sm">集中复习</Button></div><div className="divide-y divide-slate-100">{weakQuestions.slice(0, 5).map((question, index) => <div key={question.id} className="grid gap-3 px-6 py-4 sm:grid-cols-[32px_minmax(0,1fr)_120px_100px] sm:items-center"><span className="text-xs font-semibold text-slate-300">{String(index + 1).padStart(2, '0')}</span><div className="min-w-0"><p className="truncate text-sm font-medium text-slate-800">{question.question}</p><p className="mt-1 text-xs text-slate-400">返错 {question.lapseCount ?? 0} 次 · 历史错 {question.wrongCount} 次</p></div><MasteryBar question={question} compact /><Button onClick={() => startSession([question])} variant="quiet" size="sm">复习 →</Button></div>)}</div></section>}
         </>
-      )}
+      ))}
 
-      {view === 'report' && (
+      {view === 'report' && (isZh ? <ZhReportView {...zhViewProps} /> : (
         <>
           <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)] sm:flex-row sm:items-end sm:justify-between md:p-6">
             <div>
@@ -681,7 +739,7 @@ export default function WrongBook() {
                   ['薄弱题', reportWeakTotal, '掌握度低于 55%', 'bg-amber-50 text-amber-700'],
                   ['平均掌握度', `${reportMastery}%`, `其中 ${reportDueTotal} 题已到期待复习`, 'bg-emerald-50 text-emerald-700'],
                 ].map(([label, value, note, tone]) => (
-                  <section key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]">
+                  <section key={label} className={clsx('rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]', isZh && 'zh-wb-stat')}>
                     <span className={clsx('inline-flex rounded-lg px-2.5 py-1 text-[11px] font-semibold', tone)}>{label}</span>
                     <strong className="mt-4 block text-3xl tracking-[-0.04em] text-slate-950">{value}</strong>
                     <p className="mt-1 text-xs text-slate-400">{note}</p>
@@ -772,7 +830,7 @@ export default function WrongBook() {
             </>
           )}
         </>
-      )}
+      ))}
     </Page>
   )
 }

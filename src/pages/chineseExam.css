@@ -56,7 +56,9 @@
   color: #245476; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
 }
 .zh-workspace .zh-nav-expand:hover { background: #e3eef2; }
-.zh-workspace .zh-answer-heading { gap: 8px; flex-wrap: nowrap; }
+.zh-workspace .zh-answer-heading { gap: 8px; flex-wrap: nowrap; padding-top: 4px; padding-bottom: 4px; }
+/* 覆盖 .academy-list h2 的大标题字号，工作台标题保持紧凑，自动换行时不压住状态行 */
+.zh-workspace .zh-answer-heading h2 { font-size: 14px; line-height: 1.25rem; font-weight: 600; }
 .zh-workspace .zh-question-card { width: 100%; }
 .zh-nav-scroll, .zh-record-scroll, .zh-review-list { scrollbar-width: thin; scrollbar-color: #b6c9d4 transparent; }
 .zh-nav-scroll::-webkit-scrollbar, .zh-record-scroll::-webkit-scrollbar, .zh-review-list::-webkit-scrollbar { width: 6px; }
@@ -66,6 +68,9 @@
   .zh-workspace .zh-answer-panel { width: 48%; flex-basis: 48%; }
   .zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 58%; flex-basis: 58%; }
   .zh-workspace .zh-taking-layout[data-nav-hidden="true"] .zh-answer-panel { width: 54%; flex-basis: 54%; }
+  /* 窄桌面下标题与操作按钮分成两行，避免标题被挤没 */
+  .zh-workspace .zh-answer-heading { flex-wrap: wrap; }
+  .zh-workspace .zh-answer-heading > div:last-child { flex: 1 1 auto; min-width: 0; gap: 2px; justify-content: flex-start; }
 }
 @media (max-width: 1023px) {
   .zh-workspace .zh-taking-layout { flex-direction: column; }
@@ -85,3 +90,118 @@
 @media (prefers-reduced-motion: reduce) {
   .zh-workspace * { transition: none !important; }
 }
+
+/* ===== 语文真题：列表与总览统一的墨蓝详情卡风格（方案 A） ===== */
+.zh-exam-list, .zh-exam-overview { background: #f4f7f9; }
+.zh-paper-card { border: 1px solid #dfe7ee; border-radius: 16px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+.zh-paper-card:hover { border-color: #a9c2d3; }
+.zh-paper-status { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 999px; font-size: 11px; line-height: 1; font-weight: 600; white-space: nowrap; }
+.zh-paper-status i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.zh-paper-status[data-tone="blue"] { background: #eaf1f6; color: #245476; }
+.zh-paper-status[data-tone="amber"] { background: #faf3e7; color: #8a6529; }
+.zh-paper-status[data-tone="slate"] { background: #f1f5f8; color: #697a8d; }
+.zh-card-progress { margin-top: 8px; height: 4px; border-radius: 99px; background: #e4edf3; overflow: hidden; }
+.zh-card-progress span { display: block; height: 100%; border-radius: inherit; background: #245476; }
+.zh-paper-inline { display: none; }
+@media (min-width: 1024px) {
+  .zh-paper-card[data-selected="true"] { border-color: #245476; box-shadow: 0 0 0 3px rgba(36, 84, 118, .11); }
+}
+@media (max-width: 1023px) {
+  .zh-paper-inline { display: block; }
+  .zh-paper-entry[data-open="true"] .zh-paper-card { border-color: #245476; border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: 0 0 0 3px rgba(36, 84, 118, .10); }
+  .zh-paper-entry[data-open="true"] .zh-paper-inline { border: 1px solid #245476; border-top: 0; border-radius: 0 0 16px 16px; background: #fff; box-shadow: 0 0 0 3px rgba(36, 84, 118, .10); padding: 12px 15px 15px; }
+}
+.zh-detail-card { background: #fff; border: 1px solid #dfe7ee; border-radius: 20px; padding: 22px 22px 20px; box-shadow: 0 8px 24px rgba(24, 44, 69, .06); }
+.zh-detail-card--sticky { position: sticky; top: 1.5rem; }
+.zh-detail-eyebrow { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .12em; color: #94a3b3; }
+.zh-detail-year { margin: 0; font-size: 46px; line-height: 1; font-weight: 680; letter-spacing: -.04em; color: #1d344a; }
+.zh-paper-inline .zh-detail-year { font-size: 34px; }
+.zh-exam-list .zh-detail-title, .zh-exam-overview .zh-detail-title { margin: 8px 0 0; font-size: 14px; line-height: 1.4; font-weight: 620; color: #31475f; }
+.zh-detail-pdf, .zh-detail-mode { display: inline-flex; align-items: center; flex: none; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1; background: #eaf1f6; color: #245476; }
+.zh-detail-pdf[data-state="missing"] { background: #fdf0f0; color: #b4434a; }
+.zh-detail-pdf[data-state="checking"] { background: #f1f5f8; color: #697a8d; }
+.zh-detail-mode[data-mode="exam"] { background: #eaf1f6; color: #245476; }
+.zh-detail-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #edf2f6; font-size: 12px; color: #6b7c90; }
+.zh-detail-fact:last-child { border-bottom: 0; }
+.zh-detail-fact b { color: #31475f; font-weight: 600; }
+.zh-mini-fact { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border: 1px solid #edf2f6; border-radius: 9px; background: #fafcfd; font-size: 10px; line-height: 1.4; color: #8a9aac; }
+.zh-mini-fact b { font-size: 11px; font-weight: 600; color: #31475f; }
+.zh-detail-warn { margin: 9px 0 0; padding: 8px 10px; border-radius: 10px; background: #fdf0f0; font-size: 11px; line-height: 1.5; color: #b4434a; }
+.zh-detail-note { margin-top: 12px; padding: 11px 12px; border-radius: 12px; background: #f5f8fa; font-size: 12px; line-height: 1.6; color: #6b7c90; }
+.zh-detail-note.doing { background: #eff5f8; color: #35556c; }
+.zh-detail-note.done { background: #fbf6ed; color: #7d602f; }
+.zh-detail-note strong { display: block; font-weight: 650; color: inherit; margin-bottom: 2px; }
+.zh-detail-note .zh-note-track { margin-top: 8px; height: 5px; border-radius: 99px; background: #dbe7ee; overflow: hidden; }
+.zh-detail-note .zh-note-track span { display: block; height: 100%; background: #245476; border-radius: inherit; }
+.zh-detail-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.zh-btn-ink { min-height: 44px; border-radius: 11px; padding: 8px 16px; font-size: 13px; font-weight: 620; background: #245476; color: #fff; border: 1px solid #245476; transition: background .15s, border-color .15s; cursor: pointer; }
+.zh-btn-ink:hover { background: #1b405c; border-color: #1b405c; }
+.zh-btn-ink:disabled { opacity: .45; cursor: not-allowed; }
+.zh-btn-outline { min-height: 44px; border-radius: 11px; padding: 8px 16px; font-size: 13px; font-weight: 620; background: #fff; color: #245476; border: 1px solid #b9cddb; transition: background .15s, border-color .15s; cursor: pointer; }
+.zh-btn-outline:hover { background: #f3f8fa; border-color: #245476; }
+.zh-btn-outline:disabled { opacity: .45; cursor: not-allowed; }
+.zh-detail-foot { margin: 11px 0 0; text-align: center; font-size: 11px; color: #94a3b3; }
+.zh-record-fold { margin-top: 14px; border-top: 1px solid #edf2f6; padding-top: 11px; }
+.zh-record-fold summary { font-size: 12px; color: #245476; font-weight: 600; cursor: pointer; display: flex; justify-content: space-between; align-items: center; list-style: none; }
+.zh-record-fold summary::-webkit-details-marker { display: none; }
+.zh-record-fold summary::after { content: '▾'; color: #6b7c90; font-size: 11px; }
+.zh-record-fold[open] summary::after { transform: rotate(180deg); }
+
+/* 试卷总览 */
+.zh-ov-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 18px 0; }
+.zh-ov-title-row h1 { margin: 0; max-width: 56rem; font-size: 26px; line-height: 1.35; font-weight: 680; letter-spacing: -.01em; color: #1d344a; }
+.zh-ov-mode-badge { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-top: 4px; padding: 6px 11px; border-radius: 999px; background: #eaf1f6; color: #245476; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.zh-ov-mode-badge i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.zh-ov-mode-badge[data-mode="exam"] { background: #eef1f5; color: #596b80; }
+.zh-ov-panel { background: #fff; border: 1px solid #dfe7ee; border-radius: 18px; padding: 18px 18px 17px; }
+.zh-exam-overview .zh-ov-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.zh-exam-overview .zh-ov-panel-head h2 { margin: 0; font-size: 15px; line-height: 1.4; font-weight: 650; color: #263e56; }
+.zh-ov-panel-head span { font-size: 11px; color: #94a3b3; }
+.zh-ov-mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.zh-ov-mode { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 15px 13px; text-align: left; background: #fff; border: 1px solid #dfe7ee; border-radius: 14px; cursor: pointer; transition: border-color .15s, box-shadow .15s, background .15s; }
+.zh-ov-mode:hover { border-color: #a9c2d3; background: #fcfdfe; }
+.zh-ov-mode[data-active="true"] { border-color: #245476; background: #f7fafc; box-shadow: 0 0 0 3px rgba(36, 84, 118, .10); }
+.zh-ov-mode-top { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 10px; }
+.zh-ov-mode-check { font-size: 11px; color: #245476; font-weight: 600; opacity: 0; }
+.zh-ov-mode[data-active="true"] .zh-ov-mode-check { opacity: 1; }
+.zh-ov-mode-tag { font-size: 13px; font-weight: 650; color: #31475f; }
+.zh-ov-mode-desc { font-size: 11px; line-height: 1.65; color: #6b7c90; padding-right: 24px; }
+.zh-ov-radio { position: absolute; right: 14px; bottom: 13px; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid #b9c9d6; display: grid; place-items: center; }
+.zh-ov-mode[data-active="true"] .zh-ov-radio { border-color: #245476; }
+.zh-ov-mode[data-active="true"] .zh-ov-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #245476; }
+.zh-ov-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+.zh-ov-steps li { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; line-height: 1.7; color: #53677d; }
+.zh-ov-step-no { flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 6px; background: #eaf1f6; color: #245476; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+.zh-ov-steps b { color: #31475f; font-weight: 620; }
+.zh-ov-fold { margin-top: 12px; border-top: 1px dashed #dce6ee; padding-top: 10px; }
+.zh-ov-fold summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; font-size: 12px; color: #245476; font-weight: 600; }
+.zh-ov-fold summary::-webkit-details-marker { display: none; }
+.zh-ov-fold summary::after { content: '▾'; font-size: 11px; color: #6b7c90; transition: transform .15s; }
+.zh-ov-fold[open] summary::after { transform: rotate(180deg); }
+.zh-ov-fold-body { padding-top: 9px; display: grid; gap: 6px; font-size: 11px; line-height: 1.7; color: #6b7c90; }
+.zh-ov-fold-body p { margin: 0; }
+.zh-ov-fold-body b { color: #31475f; font-weight: 620; }
+.zh-exam-overview .zh-ov-panel.zh-ov-advanced { border-left: 1px solid #dfe7ee; padding: 0; overflow: hidden; }
+.zh-exam-overview .zh-ov-advanced > summary { padding: 14px 18px; font-size: 14px; font-weight: 650; color: #263e56; }
+.zh-exam-overview .zh-ov-advanced > summary::before { color: #245476; }
+.zh-ov-advanced-body { margin: 0 18px 16px; padding-top: 12px; border-top: 1px dashed #e3ecf2; overflow-x: auto; }
+.zh-ov-mobile-cta { position: sticky; bottom: 12px; z-index: 20; margin-top: 14px; padding: 10px 14px 12px; background: rgba(255, 255, 255, .96); border: 1px solid #dfe7ee; border-radius: 16px; box-shadow: 0 8px 24px rgba(24, 44, 69, .12); backdrop-filter: blur(8px); }
+@media (max-width: 1023px) {
+  .zh-ov-panel { padding: 14px; border-radius: 16px; }
+  .zh-detail-card { padding: 16px; border-radius: 18px; }
+  .zh-ov-title-row { flex-direction: column; gap: 8px; margin: 14px 0; }
+  .zh-ov-title-row h1 { font-size: 20px; }
+  .zh-ov-mode-badge { margin-top: 0; }
+  .zh-exam-overview .zh-ov-panel.zh-ov-advanced { padding: 0; }
+  .zh-exam-overview .zh-ov-advanced > summary { padding: 13px 14px; }
+  .zh-ov-advanced-body { margin: 0 14px 14px; }
+}
+@media (max-width: 730px) {
+  .zh-ov-mode-grid { grid-template-columns: 1fr; gap: 8px; }
+  .zh-ov-panel-head { margin-bottom: 10px; }
+  .zh-exam-overview .zh-ov-panel-head h2 { font-size: 14px; }
+}
+
+/* 列表分组标题：覆盖 .academy-list h2 的全局大字号 */
+.zh-exam-list .zh-list-subtitle { margin: 0; font-size: 18px; line-height: 1.4; font-weight: 650; color: #263e56; }
+@media (max-width: 1023px) { .zh-exam-list .zh-list-subtitle { font-size: 16px; } }

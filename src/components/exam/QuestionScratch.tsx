@@ -11,6 +11,7 @@ export default function QuestionScratch({
   readOnly = false,
   defaultOpen = false,
   label = '本题草稿 / 思路',
+  openSignal = 0,
 }: {
   questionNo: number
   assets: ExamAsset[]
@@ -19,6 +20,7 @@ export default function QuestionScratch({
   readOnly?: boolean
   defaultOpen?: boolean
   label?: string
+  openSignal?: number
 }) {
   const note = assets.find(asset => asset.role === 'scratch-note')?.text || ''
   const drawing = assets.find(asset => asset.role === 'scratch')?.dataUrl
@@ -27,16 +29,28 @@ export default function QuestionScratch({
   const hasDrawing = Boolean(drawing)
   const hasAny = hasNote || hasDrawing
   const autoOpened = useRef(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const lastSignal = useRef(openSignal)
+  const reveal = () => {
+    requestAnimationFrame(() => requestAnimationFrame(() => rootRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })))
+  }
   useEffect(() => {
     if (!autoOpened.current && hasAny) {
       autoOpened.current = true
       setOpen(true)
     }
   }, [hasAny])
+  useEffect(() => {
+    if (openSignal > 0 && openSignal !== lastSignal.current) {
+      lastSignal.current = openSignal
+      setOpen(true)
+      reveal()
+    }
+  }, [openSignal])
 
   return (
-    <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}
+    <div ref={rootRef} id={`question-scratch-${questionNo}`} className="mt-4 scroll-mt-3 rounded-xl border border-slate-200 bg-slate-50/60">
+      <button type="button" aria-expanded={open} onClick={() => { if (!open) reveal(); setOpen(value => !value) }}
         className="flex min-h-10 w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-slate-600">
         <span className="flex flex-wrap items-center gap-2">
           <span>{label}</span>

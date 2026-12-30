@@ -89,6 +89,7 @@ bootstrapAdminFromEnv()
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
   '.css': 'text/css',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
@@ -1397,8 +1398,9 @@ const server = http.createServer(async (req, res) => {
       sendFile(req, res, file, MIME[ext])
       return
     }
+    // 入口 HTML 不缓存，保证重新构建后刷新就能拿到新的资源哈希；带哈希的静态资源可继续缓存
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream',
-      ...(url.pathname === '/release-info.json' ? { 'Cache-Control': 'no-store' } : {}),
+      ...(url.pathname === '/release-info.json' || ext === '.html' ? { 'Cache-Control': 'no-store' } : {}),
     })
     fs.createReadStream(file).pipe(res)
   } else {

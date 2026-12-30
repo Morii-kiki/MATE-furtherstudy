@@ -47,8 +47,10 @@ export const EXAM_DURATION_MINUTES = 150
 
 const NAV_KEY = 'mate-zh-exam-nav-v2'
 const RECORDS_KEY = 'mate-zh-exam-records-v2'
-const draftKey = (year: number) => `mate-zh-exam-draft-v2-${year}`
+const draftKey = (year: number, mode: ExamMode) => `mate-zh-exam-draft-v2-${year}-${mode}`
+const sharedDraftKey = (year: number) => `mate-zh-exam-draft-v2-${year}`
 const legacyDraftKey = (year: number) => `mate-zh-exam-attempt-v1-${year}`
+const examModes: ExamMode[] = ['practice', 'exam']
 
 const subjectiveByYear = subjectiveData as unknown as Record<string, ExamQuestion[]>
 /** 阅读分析题卷面合计 40 分；个别年份机构整理值有出入，运行时按题数归一化为整数分值，保证总分与卷面 150 分一致且不留小数分值。 */
@@ -221,6 +223,18 @@ export function saveNavMemory(patch: Partial<NavMemory>) {
   writeJson(NAV_KEY, { ...loadNavMemory(), ...patch })
 }
 
+const LAST_CHOICE_KEY = 'mate-zh-exam-last-choice-v1'
+export type LastPaperChoice = { year: number; mode: ExamMode; at: number }
+/** 上次进入过的试卷与模式，用于真题首页的「继续上次选择」入口。 */
+export function loadLastChoice(): LastPaperChoice | null {
+  const saved = readJson<Partial<LastPaperChoice>>(LAST_CHOICE_KEY)
+  if (!saved || !paperOf(saved.year ?? null)) return null
+  return { year: saved.year!, mode: saved.mode === 'exam' ? 'exam' : 'practice', at: Math.max(0, Number(saved.at) || 0) }
+}
+export function saveLastChoice(year: number, mode: ExamMode) {
+  writeJson(LAST_CHOICE_KEY, { year, mode, at: Date.now() } satisfies LastPaperChoice)
+}
+
 export function emptyDraft(year: number, mode: ExamMode, scope: ExamScope, section: ExamSection, answerMode: 'instant' | 'manual' = 'instant'): ExamDraft {
   const now = Date.now()
   return {
@@ -231,11 +245,30 @@ export function emptyDraft(year: number, mode: ExamMode, scope: ExamScope, secti
     answerMode, revealed: [],
   }
 }
-export function loadDraft(year: number): ExamDraft | null {
-  const saved = readJson<ExamDraft>(draftKey(year))
-  if (saved && saved.year === year && saved.answers && saved.ratings) return { ...saved, wrongRecorded: Array.isArray(saved.wrongRecorded) ? saved.wrongRecorded : [] }
-  const legacy = readJson<{ answers: Record<number, string>; ratings: Record<number, boolean>; stage: 'taking' | 'result'; index: number; startedAt: number; recorded: boolean }>(legacyDraftKey(year))
-  if (legacy && legacy.answers && legacy.ratings) {
+/** 旧版按年份单份草稿迁移到「年份 + 模式」双槽位，保留原进度不丢。 */
+function migrateSharedDraft(year: number, mode?: ExamMode): ExamDraft | null {
+  const shared = readJson<ExamDraft>(sharedDraftKey(year))
+  if (!shared || shared.year !== year || !shared.answers || !shared.ratings) return null
+  const sharedMode: ExamMode = shared.mode === 'exam' ? 'exam' : 'practice'
+  if (mode && sharedMode !== mode) return null
+  const normalized: ExamDraft = { ...shared, mode: sharedMode, wrongRecorded: Array.isArray(shared.wrongRecorded) ? shared.wrongRecorded : [] }
+  if (!readJson<ExamDraft>(draftKey(year, sharedMode))) writeJson(draftKey(year, sharedMode), normalized)
+  try { localStorage.removeItem(sharedDraftKey(year)) } catch { /* storage unavailable */ }
+  return normalized
+}
+const normalizeDraft = (draft: ExamDraft | null): ExamDraft | null =>
+  draft && draft.answers && draft.ratings
+    ? { ...draft, wrongRecorded: Array.isArray(draft.wrongRecorded) ? draft.wrongRecorded : [] }
+    : null
+/** 同一年份的练习与考试各自独立保存，互不覆盖；不传 mode 时取进行中优先的一份。 */
+export function loadDraft(year: number, mode?: ExamMode): ExamDraft | null {
+  migrateSharedDraft(year, mode)
+  if (mode) {
+    const target = normalizeDraft(readJson<ExamDraft>(draftKey(year, mode)))
+    if (target) return target
+    if (mode === 'exam') return null
+    const legacy = readJson<{ answers: Record<number, string>; ratings: Record<number, boolean>; stage: 'taking' | 'result'; index: number; startedAt: number; recorded: boolean }>(legacyDraftKey(year))
+    if (!legacy || !legacy.answers || !legacy.ratings) return null
     const migrated: ExamDraft = {
       year, mode: 'practice', scope: 'total', section: 'single',
       answers: legacy.answers, ratings: legacy.ratings,
@@ -249,11 +282,26 @@ export function loadDraft(year: number): ExamDraft | null {
     saveDraft(migrated)
     return migrated
   }
-  return null
+  const answeredCount = (draft: ExamDraft) => Object.values(draft.answers).filter(value => value?.trim()).length
+  const drafts = examModes.map(item => normalizeDraft(readJson<ExamDraft>(draftKey(year, item)))).filter((draft): draft is ExamDraft => Boolean(draft))
+  return drafts.sort((a, b) =>
+    answeredCount(b) - answeredCount(a)
+    || Number(b.stage === 'taking') - Number(a.stage === 'taking')
+    || b.startedAt - a.startedAt)[0] || null
 }
-export function saveDraft(draft: ExamDraft) { writeJson(draftKey(draft.year), draft) }
-export function clearDraft(year: number) {
-  try { localStorage.removeItem(draftKey(year)) } catch { /* storage unavailable */ }
+export function saveDraft(draft: ExamDraft) {
+  writeJson(draftKey(draft.year, draft.mode), draft)
+  const shared = readJson<ExamDraft>(sharedDraftKey(draft.year))
+  if (shared && shared.mode === draft.mode && shared.startedAt === draft.startedAt) {
+    try { localStorage.removeItem(sharedDraftKey(draft.year)) } catch { /* storage unavailable */ }
+  }
+}
+export function clearDraft(year: number, mode?: ExamMode) {
+  try {
+    for (const item of mode ? [mode] : examModes) localStorage.removeItem(draftKey(year, item))
+    const shared = readJson<ExamDraft>(sharedDraftKey(year))
+    if (shared && (!mode || shared.mode === mode)) localStorage.removeItem(sharedDraftKey(year))
+  } catch { /* storage unavailable */ }
 }
 /** 旧 40 分制记录（总分为 40 而当前卷面为 150）不再展示，首次读取时从本机清理。 */
 const isLegacy40Record = (item: ExamRecord) =>
@@ -270,7 +318,7 @@ export function addRecord(record: ExamRecord) {
 }
 /** 仅统计本学科（大学语文）的未结束答卷，按开始时间倒序 */
 export function loadUnfinishedDrafts(): ExamDraft[] {
-  return papers.map(paper => loadDraft(paper.year))
+  return papers.flatMap(paper => examModes.map(mode => loadDraft(paper.year, mode)))
     .filter((draft): draft is ExamDraft => Boolean(draft && draft.stage === 'taking'))
     .sort((a, b) => b.startedAt - a.startedAt)
 }

@@ -10,18 +10,18 @@ import { pushToast } from '../store/toastStore'
 import clsx from 'clsx'
 import { Button, Dialog } from '../components/ui'
 import QuestionMapEditor from '../components/exam/QuestionMapEditor'
-import QuestionScratch from '../components/exam/QuestionScratch'
+import PdfPaperScratch from '../components/exam/PdfPaperScratch'
 import { openDraftPrintWindow } from '../utils/draftPrint'
-import type { ExamAsset } from '../db/types'
 import { QUESTION_KIND_LABELS, type ExamQuestionKind, type ExamQuestionSpec, type ExamResponse } from '../data/examResponses'
 import './chineseExam.css'
 import './examMapToggle.css'
 import {
-  papers, paperOf, paperFullScore, objectiveMaxOf, paperQuestions, saveQuestionMap,
+  papers, paperOf, paperFullScore, paperQuestions, saveQuestionMap,
   questionPoints, isMissingStem, isEssay, hasVerifiedAnswer, answerOrPending, EXAM_DURATION_MINUTES,
   loadNavMemory, saveNavMemory, loadDraft, saveDraft, clearDraft, emptyDraft,
   loadRecords, addRecord, loadUnfinishedDrafts, visibleQuestions,
-  type ExamDraft, type ExamMode, type ExamQuestion, type NavMemory, type NavPosition, type EssayMethod,
+  loadLastChoice, saveLastChoice,
+  type ExamDraft, type ExamMode, type ExamQuestion, type NavMemory, type NavPosition, type EssayMethod, type LastPaperChoice,
 } from './zhExamStore'
 
 const EMPTY_ASSETS: never[] = []
@@ -255,12 +255,8 @@ const ProgressBar = ({ value, max, tone = 'blue' }: { value: number; max: number
     <span className={`block h-full rounded-full ${tone === 'amber' ? 'bg-amber-500' : 'bg-blue-500'}`} style={{ width: `${max > 0 ? Math.min(100, Math.round(value / max * 100)) : 0}%` }} />
   </div>
 const assetAttemptId = (year: number) => `zh-${year}`
-/** 草稿与思路按每一次作答独立留档，交卷后可回顾历次做题思路。 */
+/** 原卷草稿按每一次作答独立留档，整卷与每题笔迹都存在 examAssets。 */
 const scratchAttemptId = (year: number, startedAt: number) => `zh-${year}-${startedAt}`
-async function saveScratchAsset(attemptId: string, questionNo: number, role: ExamAsset['role'], dataUrl: string, text?: string) {
-  const id = `${attemptId}:${questionNo}:${role}`
-  await db.examAssets.put({ id, attemptId, questionNo, role, dataUrl, mime: 'image/jpeg', updatedAt: Date.now(), ...(text === undefined ? {} : { text }) })
-}
 type PdfState = 'checking' | 'ready' | 'missing'
 /** 与数学 Exam.tsx 一致：用 HEAD 探测原卷 PDF 是否真的挂载，缺卷时显示红字并禁止开始计时。 */
 const probePdf = async (url: string): Promise<boolean> => {
@@ -300,21 +296,23 @@ async function fileToDataUrl(file: File): Promise<string> {
 
 const recordViewButton = 'min-h-8 shrink-0 rounded-lg border border-[#d8e3e8] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#e3eef2]'
 
-function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, updateSettings }: {
+function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, onContinueLast }: {
   nav: NavMemory
-  onStart: (year: number) => void
+  onStart: (year: number, mode: ExamMode) => void
   onResume: (draft: ExamDraft) => void
-  onReview: (year: number) => void
+  onReview: (year: number, mode?: ExamMode) => void
   onOpenOverview: (year: number) => void
-  updateSettings: (patch: Partial<NavMemory>) => void
+  onContinueLast: (choice: LastPaperChoice) => void
 }) {
-  const [selectedYear, setSelectedYear] = useState<number>(() => nav.year ?? papers[0]?.year ?? 2025)
+  const lastChoice = loadLastChoice()
+  const [selectedYear, setSelectedYear] = useState<number>(() => nav.year ?? lastChoice?.year ?? papers[0]?.year ?? 2025)
+  const [mobileOpen, setMobileOpen] = useState<number | null>(() => nav.year ?? lastChoice?.year ?? papers[0]?.year ?? 2025)
   const [modeFilter, setModeFilter] = useState<'all' | ExamMode>('all')
   const [showUnfinished, setShowUnfinished] = useState(false)
   const [pdfStates, setPdfStates] = useState<Record<number, PdfState>>({})
-  const selected = paperOf(selectedYear)
   const unfinished = loadUnfinishedDrafts()
   const records = loadRecords()
+  const lastDraft = lastChoice ? loadDraft(lastChoice.year, lastChoice.mode) : null
   useEffect(() => {
     let active = true
     setPdfStates(Object.fromEntries(papers.map(paper => [paper.year, 'checking' as PdfState])))
@@ -326,16 +324,112 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
   const filtered = modeFilter === 'all' ? unfinished : unfinished.filter(draft => draft.mode === modeFilter)
   const resume = filtered[0] || null
   const answeredOf = answeredCountOf
-  const selectedDraft = loadDraft(selectedYear)
-  const selectedTaking = selectedDraft?.stage === 'taking' ? selectedDraft : null
-  const entryAction = (year: number, draft: ExamDraft | null | undefined, taking: ExamDraft | null, pdfState: PdfState | undefined) => {
-    if (taking) return { label: `继续${modeNoun(taking.mode)}`, disabled: false, onClick: () => onResume(taking) }
-    if (draft?.stage === 'result') return { label: '查看最近答卷', disabled: false, onClick: () => onReview(year) }
-    return {
-      label: pdfState === 'checking' ? '正在检测原卷…' : pdfState === 'missing' ? '原卷未就绪 · 暂时无法开始' : nav.mode === 'exam' ? '查看须知并进入考场' : '查看须知并开始练习',
-      disabled: !paperOf(year) || pdfState !== 'ready',
-      onClick: () => onStart(year),
-    }
+  const activeTaking = (practice: ExamDraft | null | undefined, exam: ExamDraft | null | undefined) => {
+    const p = practice?.stage === 'taking' ? practice : null
+    const e = exam?.stage === 'taking' ? exam : null
+    if (p && e) return nav.mode === 'exam' ? e : p
+    return p || e
+  }
+  const entryAction = (year: number, practice: ExamDraft | null | undefined, exam: ExamDraft | null | undefined, pdfState: PdfState | undefined) => {
+    const disabled = !paperOf(year) || pdfState !== 'ready'
+    const busy = pdfState === 'checking' ? '正在检测原卷…' : pdfState === 'missing' ? '原卷未就绪' : null
+    return (['practice', 'exam'] as ExamMode[]).map(mode => {
+      const draft = mode === 'practice' ? practice : exam
+      if (draft?.stage === 'taking' && draft.mode === mode) return { mode, label: `继续${modeNoun(mode)}`, shortLabel: `继续${modeNoun(mode)}`, disabled: false, onClick: () => onResume(draft) }
+      // 已交卷后仍要能再做一次：按钮回到该模式总览重新开始；旧答卷仍可在「历次作答记录」里查看
+      if (draft?.stage === 'result' && draft.mode === mode) {
+        const again = mode === 'exam' ? '再做一次考试' : '再做一次练习'
+        return { mode, label: again, shortLabel: again, disabled, onClick: () => onStart(year, mode) }
+      }
+      return {
+        mode,
+        label: busy || (mode === 'exam' ? '查看须知并进入考场' : '查看须知并开始练习'),
+        shortLabel: busy || (mode === 'exam' ? '进入考场' : '开始练习'),
+        disabled,
+        onClick: () => onStart(year, mode),
+      }
+    })
+  }
+  const handlePick = (year: number) => {
+    setSelectedYear(year)
+    if (typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches) return
+    setMobileOpen(prev => prev === year ? null : year)
+  }
+
+  const renderDetail = (year: number, compact = false) => {
+    const paper = paperOf(year)
+    if (!paper) return null
+    const practiceDraft = loadDraft(year, 'practice')
+    const examDraft = loadDraft(year, 'exam')
+    const taking = activeTaking(practiceDraft, examDraft)
+    const yearRecords = records.filter(item => item.year === year)
+    const pdfState = pdfStates[year]
+    const totalQ = paper.questions.length
+    const fullScore = paperFullScore(year)
+    const entries = entryAction(year, practiceDraft, examDraft, pdfState)
+    const stateLabel = pdfState === 'ready' ? '可打开' : pdfState === 'missing' ? '未挂载' : '检测中'
+    const recent = yearRecords[0]
+    const progress = taking && totalQ ? Math.min(100, Math.round(answeredCountOf(taking) / totalQ * 100)) : 0
+    return <>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="zh-detail-eyebrow">试卷详情</p>
+          <p className="zh-detail-year mt-1.5">{year}</p>
+          <h3 className="zh-detail-title">浙江专升本 · 大学语文</h3>
+        </div>
+        {compact && <span className="zh-detail-pdf" data-state={pdfState ?? 'checking'}>{stateLabel}</span>}
+      </div>
+      {compact
+        ? <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="zh-mini-fact"><span>考试时长</span><b>{paper.durationMinutes ?? 150} 分钟</b></div>
+          <div className="zh-mini-fact"><span>卷面满分</span><b>{fullScore} 分</b></div>
+          <div className="zh-mini-fact"><span>题目数量</span><b>{totalQ} 题</b></div>
+          <div className="zh-mini-fact"><span>原卷状态</span><b className={pdfState === 'missing' ? 'text-rose-600' : pdfState === 'ready' ? 'text-[#245476]' : 'text-slate-500'}>{stateLabel}</b></div>
+        </div>
+        : <>
+          <div className="mt-3">
+            <div className="zh-detail-fact"><span>考试时长</span><b>{paper.durationMinutes ?? 150} 分钟</b></div>
+            <div className="zh-detail-fact"><span>卷面满分</span><b>{fullScore} 分</b></div>
+            <div className="zh-detail-fact"><span>题目数量</span><b>{totalQ} 题</b></div>
+            <div className="zh-detail-fact"><span>原卷状态</span><b className={pdfState === 'missing' ? 'text-rose-600' : pdfState === 'ready' ? 'text-[#245476]' : 'text-slate-500'}>{stateLabel}</b></div>
+          </div>
+        </>}
+      {pdfState === 'missing' && <p className="zh-detail-warn">原卷 PDF 未挂载 · 补齐后才能开始计时</p>}
+      <div className={`zh-detail-note ${taking ? 'doing' : recent ? 'done' : ''}`}>
+        {taking ? <>
+          <strong>{taking.mode === 'exam' ? '有一场未结束的考试' : '有一场未结束的练习'}</strong>
+          <span>已答 {answeredCountOf(taking)} / {totalQ} 题 · {taking.mode === 'exam' ? `剩余 ${formatClock(remainOf(taking))}` : '自由练习不限时'}{taking.mode === 'exam' ? ' · 退出不暂停计时，超时自动交卷。' : ' · 进度已保留，可随时继续。'}</span>
+          <div className="zh-note-track"><span style={{ width: `${progress}%` }} /></div>
+        </> : recent ? <>
+          <strong>最近一次{recent.mode === 'exam' ? '模拟考试' : '自由练习'}</strong>
+          <span>用时 {recent.minutes} 分钟 · 已完成 · 累计作答 {yearRecords.length} 次</span>
+        </> : <>
+          <strong>尚未开始作答</strong>
+          <span>{nav.mode === 'exam' ? `${paper.durationMinutes ?? 150} 分钟倒计时，交卷后统一核对。` : '不限时，可自选即时或自主对答案。'}</span>
+        </>}
+      </div>
+      <div className={compact ? 'mt-3 grid grid-cols-2 gap-2' : 'zh-detail-actions'}>
+        {entries.map(item => <button key={item.mode} type="button" data-mode={item.mode} disabled={item.disabled} onClick={item.onClick}
+          className={`${item.mode === 'practice' ? 'zh-btn-ink' : 'zh-btn-outline'} w-full`}>{item.shortLabel}</button>)}
+      </div>
+      <p className="zh-detail-foot">自动保存进度 · 可随时退出恢复</p>
+      {yearRecords.length > 0 && <details className="zh-record-fold">
+        <summary>历次作答记录（{yearRecords.length}）</summary>
+        <div className="mt-1 max-h-48 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1">
+          {yearRecords.map((item, i) => {
+            const draft = loadDraft(item.year, item.mode)
+            const latestResult = draft?.stage === 'result' && draft.submittedAt === item.submittedAt
+            return <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px] leading-5 text-slate-500">
+              <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
+              <span className="flex items-center gap-2">
+                <span className="text-slate-400">已交卷</span>
+                <button type="button" onClick={() => latestResult ? onReview(item.year, item.mode) : onOpenOverview(item.year)} className={recordViewButton}>查看</button>
+              </span>
+            </div>
+          })}
+        </div>
+      </details>}
+    </>
   }
 
   return <div className="zh-exam-list min-h-full bg-slate-50 p-4 md:p-6">
@@ -344,22 +438,13 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
         <h2 className="text-2xl font-semibold text-slate-900">大学语文历年真题</h2>
         <Link className={backPillClass} to="/study?subject=chinese">← 返回语文学习中心</Link>
       </div>
-      {records.length > 0 && <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
-        <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
-        <div className="zh-record-scroll mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1">
-          {records.map((item, i) => {
-            const draft = loadDraft(item.year)
-            const latestResult = draft?.stage === 'result' && draft.submittedAt === item.submittedAt
-            return <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-slate-500">
-              <span>{paperTitle(item.year)} · {new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟 · 大学语文</span>
-              <div className="flex items-center gap-2">
-                <b className="text-sm text-slate-900">客观 {item.score} / {objectiveMaxOf(item.year)}</b>
-                <button type="button" onClick={() => latestResult ? onReview(item.year) : onOpenOverview(item.year)} className={recordViewButton}>查看</button>
-              </div>
-            </div>
-          })}
-        </div>
-      </details>}
+      {lastChoice && <div data-testid="last-choice-banner" className="mt-3 flex flex-col justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs sm:flex-row sm:items-center">
+        <span className="min-w-0 text-blue-900">
+          上次选择：<b>{lastChoice.year} 年 · {modeLabel(lastChoice.mode)}</b>
+          {lastDraft?.stage === 'taking' && <span className="text-blue-700"> · 已答 {answeredOf(lastDraft)} / {paperOf(lastChoice.year)?.questions.length ?? 0} 题</span>}
+        </span>
+        <button type="button" onClick={() => onContinueLast(lastChoice)} className="min-h-9 shrink-0 rounded-lg bg-[#245476] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1b405c]">继续上次选择 →</button>
+      </div>}
       {resume && <div className="mt-3 flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-amber-900">有一场未结束的{modeNoun(resume.mode)} · {paperTitle(resume.year)}</h3>
@@ -376,15 +461,12 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="未结束答卷模式筛选">
             {([['all', '全部'], ['practice', '练习模式'], ['exam', '考试模式']] as const).map(([value, label]) =>
               <button key={value} type="button" aria-pressed={modeFilter === value}
-                onClick={() => {
-                  setModeFilter(value)
-                  if (value !== 'all') updateSettings({ mode: value })
-                }}
+                onClick={() => setModeFilter(value)}
                 className={`min-h-9 rounded-lg px-3 py-1.5 text-xs ${modeFilter === value ? 'bg-amber-900 font-semibold text-white' : 'border border-slate-200 text-slate-600 hover:border-amber-300'}`}>{label}</button>)}
           </div>
         </div>
         {showUnfinished && <div className="mt-2 divide-y divide-slate-100">
-          {filtered.map(draft => <div key={draft.year} data-testid="unfinished-row" className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-700">
+          {filtered.map(draft => <div key={`${draft.year}-${draft.mode}`} data-testid="unfinished-row" className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-700">
             <span className="min-w-0 flex-1">{paperTitle(draft.year)}
               <span className="mt-0.5 block text-slate-500">{new Date(draft.startedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(draft.mode)} · 已答 {answeredOf(draft)} 题 · 大学语文</span>
             </span>
@@ -393,74 +475,59 @@ function ChineseExamList({ nav, onStart, onResume, onReview, onOpenOverview, upd
           {!filtered.length && <p className="py-2 text-xs text-slate-400">该模式下暂无未结束答卷</p>}
         </div>}
       </section>}
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        {(['practice', 'exam'] as ExamMode[]).map(mode =>
-          <button key={mode} type="button" aria-pressed={nav.mode === mode} onClick={() => updateSettings({ mode })}
-            className={`min-h-9 rounded-lg px-3 py-1.5 ${nav.mode === mode ? 'bg-blue-600 font-semibold text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300'}`}>{mode === 'exam' ? '模拟考试' : '自由练习'}</button>)}
-      </div>
-      <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_312px] lg:items-start">
         <section>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">选择一套真题</h2>
+            <h2 className="zh-list-subtitle text-lg font-semibold">选择一套真题</h2>
             <span className="text-xs text-slate-400">{papers.length} 套</span>
           </div>
           {papers.length ? <div className="grid gap-3 sm:grid-cols-2">
             {papers.map(paper => {
-            const draft = loadDraft(paper.year)
-            const taking = draft?.stage === 'taking' ? draft : null
-            const yearRecords = records.filter(item => item.year === paper.year)
-            const badge = taking
-              ? { label: '进行中', tone: 'bg-blue-50 text-blue-700' }
-              : yearRecords.length
-                ? { label: `已作答 ${yearRecords.length} 次 · 最高客观 ${Math.max(...yearRecords.map(item => item.score))} / ${objectiveMaxOf(paper.year)}`, tone: 'bg-amber-50 text-amber-700' }
-                : { label: '未开始', tone: 'bg-slate-100 text-slate-500' }
-            const pdfState = pdfStates[paper.year]
-            const totalQ = paper.questions.length
-            const answeredN = taking ? answeredCountOf(taking) : 0
-            const entry = entryAction(paper.year, draft, taking, pdfState)
-            return <div key={paper.paperId} className={`rounded-2xl border bg-white ${selectedYear === paper.year ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}>
-              <button type="button" aria-pressed={selectedYear === paper.year}
-                onClick={() => setSelectedYear(paper.year)}
-                className="block w-full p-4 text-left">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-3xl font-semibold">{paper.year}</div>
-                  <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold leading-none ${badge.tone}`}><i aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />{badge.label}</span>
-                </div>
-                <div className="mt-3 text-sm font-semibold">浙江专升本 · 大学语文</div>
-                <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 卷面 {paper.totalScore} 分（客观 {objectiveMaxOf(paper.year)} 分自动判分）</div>
-                <div className="mt-3 border-t border-dashed border-slate-200 pt-2.5 text-xs">
-                  {taking ? <div className="text-slate-500">
-                    <div>已答 {answeredN} / {totalQ} 题{taking.mode === 'exam' ? ` · 剩余 ${formatClock(remainOf(taking))}` : ' · 自由练习不限时'}</div>
-                    <ProgressBar value={answeredN} max={totalQ} />
-                  </div> : pdfState === 'missing' ? <div className="text-rose-600">原卷 PDF 未挂载，补齐后才能开始计时</div>
-                    : <div className="text-slate-500">{pdfState === 'ready' ? '原卷可打开' : '正在检测原卷…'}</div>}
-                </div>
-              </button>
-              <div className="zh-paper-card-actions border-t border-slate-100 p-3 lg:hidden">
-                <button type="button" disabled={entry.disabled} onClick={entry.onClick} className={`${primary} w-full`}>{entry.label}</button>
-                {pdfState === 'ready' && <a href={paper.paperUrl} target="_blank" rel="noreferrer" className="mt-2 block text-center text-xs text-slate-500 underline">仅预览原卷</a>}
+              const practiceDraft = loadDraft(paper.year, 'practice')
+              const examDraft = loadDraft(paper.year, 'exam')
+              const taking = activeTaking(practiceDraft, examDraft)
+              const otherTaking = practiceDraft?.stage === 'taking' && examDraft?.stage === 'taking'
+                ? (taking?.mode === 'exam' ? practiceDraft : examDraft) : null
+              const yearRecords = records.filter(item => item.year === paper.year)
+              const badge = taking
+                ? { label: '进行中', tone: 'blue' }
+                : yearRecords.length
+                  ? { label: `已作答 ${yearRecords.length} 次`, tone: 'amber' }
+                  : { label: '未开始', tone: 'slate' }
+              const pdfState = pdfStates[paper.year]
+              const totalQ = paper.questions.length
+              const answeredN = taking ? answeredCountOf(taking) : 0
+              const progress = totalQ ? Math.min(100, Math.round(answeredN / totalQ * 100)) : 0
+              const footRight = taking
+                ? (taking.mode === 'exam' ? `剩余 ${formatClock(remainOf(taking))}` : '自由练习不限时')
+                : pdfState === 'ready' ? '原卷可打开' : pdfState === 'missing' ? '原卷未挂载' : '正在检测原卷…'
+              const open = mobileOpen === paper.year
+              return <div key={paper.paperId} className="zh-paper-entry" data-open={open}>
+                <button type="button" data-year={paper.year} data-selected={selectedYear === paper.year} aria-pressed={selectedYear === paper.year} aria-expanded={open}
+                  onClick={() => handlePick(paper.year)} className="zh-paper-card block w-full p-4 text-left">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[28px] font-semibold leading-none tracking-tight text-slate-900">{paper.year}</div>
+                    <span className="zh-paper-status" data-tone={badge.tone}><i aria-hidden="true" />{badge.label}</span>
+                  </div>
+                  <div className="mt-2.5 text-[13px] font-semibold text-slate-700">浙江专升本 · 大学语文</div>
+                  <div className="mt-1 text-[11px] text-slate-500">{paper.durationMinutes ?? 150} 分钟 · {paperFullScore(paper.year)} 分 · {totalQ} 题</div>
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-slate-200 pt-2.5 text-[11px] text-slate-500">
+                    <span className={pdfState === 'missing' && !taking ? 'text-rose-600' : ''}>
+                      {taking ? `已答 ${answeredN} / ${totalQ} 题` : yearRecords.length ? `最近用时 ${yearRecords[0].minutes} 分钟` : '尚未作答'}
+                    </span>
+                    <span className={pdfState === 'missing' && !taking ? 'hidden' : 'text-slate-400'}>{footRight}</span>
+                  </div>
+                  {taking && <div className="zh-card-progress"><span style={{ width: `${progress}%` }} /></div>}
+                  {otherTaking && <div className="mt-1.5 text-[11px] text-slate-400">另一{modeNoun(otherTaking.mode)}进行中 · 已答 {answeredCountOf(otherTaking)} 题</div>}
+                </button>
+                {open && <div className="zh-paper-inline">{renderDetail(paper.year, true)}</div>}
               </div>
-            </div>
-          })}
+            })}
           </div> : <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">暂无真题</div>}
         </section>
         <aside className="hidden lg:block">
-          <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-5">
-            <p className="text-xs font-semibold text-blue-600">当前选择</p>
-            <p className="mt-3 text-5xl font-semibold">{selected?.year ?? '—'}</p>
-            <h3 className="mt-2 font-semibold">浙江专升本 · 大学语文</h3>
-            <p className="mt-4 text-sm leading-6 text-slate-500">{selected?.durationMinutes ?? 150} 分钟 · {selected?.totalScore ?? 150} 分卷面<br />客观 {selected ? objectiveMaxOf(selected.year) : 40} 分自动判分 · 主观 {selected ? paperFullScore(selected.year) - objectiveMaxOf(selected.year) : 110} 分待 AI 判分<br />自动保存 · 题号导航 · 电子作答</p>
-            {selectedTaking && <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">进行中</span>
-                <span className="tabular-nums">{selectedTaking.mode === 'exam' ? `剩余 ${formatClock(remainOf(selectedTaking))}` : modeLabel(selectedTaking.mode)}</span>
-              </div>
-              <div className="mt-1.5">已答 {answeredCountOf(selectedTaking)} / {selected?.questions.length ?? 0} 题</div>
-              <ProgressBar value={answeredCountOf(selectedTaking)} max={selected?.questions.length ?? 0} />
-            </div>}
-            {pdfStates[selectedYear] === 'missing' && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[11px] leading-5 text-rose-600">原卷 PDF 未挂载 · 补齐后才能开始计时</p>}
-            {(() => { const entry = entryAction(selectedYear, selectedDraft, selectedTaking, pdfStates[selectedYear]); return <button type="button" disabled={entry.disabled} onClick={entry.onClick} className={`${primary} mt-5 w-full`}>{entry.label}</button> })()}
-            {pdfStates[selectedYear] === 'ready' && <a href={selected?.paperUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center text-xs text-slate-500 underline">仅预览原卷</a>}
+          <div className="zh-detail-card zh-detail-card--sticky">
+            {renderDetail(selectedYear)}
           </div>
         </aside>
       </div>
@@ -505,23 +572,19 @@ const zhFromSpec = (spec: ExamQuestionSpec, base: ExamQuestion | undefined, year
 
 const zhQuestionTitle = (q: ExamQuestion) => q.label || `第 ${q.number} 题`
 
-function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onResume, onReview }: {
+function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onReview }: {
   year: number
   nav: NavMemory
   updateSettings: (patch: Partial<NavMemory>) => void
   onEnter: (year: number) => void
   onBack: () => void
-  onResume: (draft: ExamDraft) => void
-  onReview: (year: number) => void
+  onReview: (year: number, mode?: ExamMode) => void
 }) {
   const paper = paperOf(year)
-  const draft = loadDraft(year)
+  const draft = loadDraft(year, nav.mode)
   const records = loadRecords().filter(item => item.year === year)
   const hasUnfinished = draft?.stage === 'taking'
   const fullScore = paperFullScore(year)
-  const objMax = objectiveMaxOf(year)
-  const subPending = fullScore - objMax
-  const bestScore = records.length ? Math.max(...records.map(item => item.score)) : null
   const [questionMap, setQuestionMap] = useState<ExamQuestion[]>(() => paperQuestions(year))
   const assets = useLiveQuery(() => db.examAssets.where('attemptId').equals(assetAttemptId(year)).toArray(), [year]) ?? EMPTY_ASSETS
   const answersForMap: Record<string, ExamResponse> = Object.fromEntries(
@@ -546,13 +609,77 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
   }, [paper, pdfNonce])
   if (!paper) return null
 
+  const totalQ = paper.questions.length
+  const modeName = nav.mode === 'exam' ? '模拟考试' : '自由练习'
+  const stateLabel = pdfState === 'ready' ? '可打开' : pdfState === 'missing' ? '未挂载' : '检测中'
+  const recent = records[0]
+  const recentMode = recent ? (recent.mode === 'exam' ? '模拟考试' : '自由练习') : ''
+  const ctaLabel = pdfState === 'checking' ? '正在检测原卷…' : pdfState === 'missing' ? '原卷未就绪 · 暂时无法开始' : enterLabel(nav.mode, hasUnfinished)
+  const doingProgress = draft?.stage === 'taking' && totalQ ? Math.min(100, Math.round(answeredCountOf(draft) / totalQ * 100)) : 0
+
+  const renderDetail = (compact: boolean) => <>
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="zh-detail-eyebrow">试卷详情</p>
+        <p className="zh-detail-year mt-1.5">{year}</p>
+        <h2 className="zh-detail-title">浙江专升本 · 大学语文</h2>
+      </div>
+      {compact && <span className="zh-detail-mode">{modeName}</span>}
+    </div>
+    {compact
+      ? <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="zh-mini-fact"><span>考试时长</span><b>{paper.durationMinutes ?? 150} 分钟</b></div>
+        <div className="zh-mini-fact"><span>卷面满分</span><b>{fullScore} 分</b></div>
+        <div className="zh-mini-fact"><span>题目数量</span><b>{totalQ} 题</b></div>
+        <div className="zh-mini-fact"><span>原卷状态</span><b className={pdfState === 'missing' ? 'text-rose-600' : pdfState === 'ready' ? 'text-[#245476]' : 'text-slate-500'}>{stateLabel}</b></div>
+      </div>
+      : <div className="mt-3">
+        <div className="zh-detail-fact"><span>考试时长</span><b>{paper.durationMinutes ?? 150} 分钟</b></div>
+        <div className="zh-detail-fact"><span>卷面满分</span><b>{fullScore} 分</b></div>
+        <div className="zh-detail-fact"><span>题目数量</span><b>{totalQ} 题</b></div>
+        <div className="zh-detail-fact"><span>原卷状态</span><b className={pdfState === 'missing' ? 'text-rose-600' : pdfState === 'ready' ? 'text-[#245476]' : 'text-slate-500'}>{stateLabel}</b></div>
+      </div>}
+    {pdfState === 'missing' && <p className="zh-detail-warn">原卷 PDF 未挂载 · 补齐后才能开始计时</p>}
+    <div className={`zh-detail-note ${hasUnfinished && draft ? 'doing' : recent ? 'done' : ''}`}>
+      {hasUnfinished && draft?.stage === 'taking' ? <>
+        <strong>有一场未结束的{modeNoun(draft.mode)}</strong>
+        <span>已答 {answeredCountOf(draft)} / {totalQ} 题 · {draft.mode === 'exam' ? `剩余 ${formatClock(remainOf(draft))}` : '不限时'}{draft.mode === 'exam' ? ' · 倒计时按最初截止时间继续，已超时将自动交卷。' : ' · 进度已保留，可随时继续。'}</span>
+        <div className="zh-note-track"><span style={{ width: `${doingProgress}%` }} /></div>
+      </> : recent ? <>
+        <strong>最近一次{recentMode}</strong>
+        <span>用时 {recent.minutes} 分钟 · 已完成 · 累计作答 {records.length} 次</span>
+      </> : <>
+        <strong>尚未开始作答</strong>
+        <span>{nav.mode === 'exam' ? `${paper.durationMinutes ?? 150} 分钟倒计时，交卷后统一核对。` : '不限时，可自选即时或自主对答案。'}</span>
+      </>}
+    </div>
+    {!compact && <button type="button" disabled={pdfState !== 'ready'} onClick={() => onEnter(year)} className="zh-btn-ink mt-4 w-full">{ctaLabel}</button>}
+    {!compact && <p className="zh-detail-foot">{nav.mode === 'exam' ? '开始后倒计时，退出不暂停计时' : '开始后自动保存，可随时退出恢复'}</p>}
+    {records.length > 0 && <details className="zh-record-fold">
+      <summary>历次作答记录（{records.length}）</summary>
+      <div className="mt-1 max-h-48 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1">
+        {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px] leading-5 text-slate-500">
+          <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟</span>
+          <span className="flex items-center gap-2">
+            <span className="text-slate-400">已交卷</span>
+            <button type="button" onClick={() => onReview(year, item.mode)} className={recordViewButton}>查看</button>
+          </span>
+        </div>)}
+      </div>
+    </details>}
+  </>
+
   return <div className="zh-exam-overview min-h-full bg-slate-50 p-4 md:p-6">
-    <div className="mx-auto max-w-4xl rounded-3xl border border-slate-200 bg-white p-5 md:p-7">
+    <div className="mx-auto max-w-6xl">
       <div className="flex flex-nowrap items-center justify-between gap-3">
         <button type="button" onClick={onBack} className={backPillClass}>← 返回真题库</button>
         <Link className={backPillClass} to="/study?subject=chinese">← 返回语文学习中心</Link>
       </div>
-      {pdfState === 'missing' && <div role="alert" data-testid="zh-exam-missing-alert" className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-800">
+      <div className="zh-ov-title-row">
+        <h1>{year} 年浙江省普通高校专升本<span className="whitespace-nowrap">《大学语文》</span>真题</h1>
+        <span className="zh-ov-mode-badge" data-mode={nav.mode}><i aria-hidden="true" />{modeName}</span>
+      </div>
+      {pdfState === 'missing' && <div role="alert" data-testid="zh-exam-missing-alert" className="mb-4 flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-6 text-rose-800">
         <span aria-hidden="true" className="mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-rose-500 text-[10px] font-bold text-white">!</span>
         <div className="flex-1">
           <p className="font-semibold text-rose-900">原卷 PDF 暂未挂载，暂时无法开始计时</p>
@@ -560,78 +687,69 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack, onRes
         </div>
         <button type="button" onClick={() => setPdfNonce(v => v + 1)} className="min-h-9 shrink-0 rounded-lg bg-white px-3 text-xs font-semibold text-rose-800">重新检测原卷</button>
       </div>}
-      {records.length > 0 && <details className="mt-3 rounded-xl border border-slate-200 px-4 py-2.5">
-        <summary className="cursor-pointer text-xs font-semibold text-[#245476]">历次作答记录（{records.length}）</summary>
-        <div className="zh-record-scroll mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto overscroll-contain pr-1">
-          {records.map((item, i) => <div key={item.id || i} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs text-slate-500">
-            <span>{new Date(item.submittedAt).toLocaleString('zh-CN', { hour12: false })} · {modeLabel(item.mode)} · 用时 {item.minutes} 分钟 · 大学语文</span>
-            <div className="flex items-center gap-2">
-              <b className="text-sm text-slate-900">客观 {item.score} / {objMax}</b>
-              <button type="button" onClick={() => onReview(year)} className={recordViewButton}>查看</button>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_312px] lg:items-start">
+        <div className="grid min-w-0 gap-4">
+          <section className="zh-ov-panel">
+            <div className="zh-ov-panel-head">
+              <h2>选择作答方式</h2>
+              <span>可随时切换</span>
             </div>
-          </div>)}
-        </div>
-      </details>}
-      {hasUnfinished && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-2.5 text-xs leading-6 text-[#245476]">
-        <span>有一场未结束的{modeNoun(draft?.mode || nav.mode)} · 答卷已恢复，倒计时按最初截止时间继续；已超时的答卷将自动交卷。（已答 {answeredCountOf(draft!)} 题）</span>
-        <button type="button" onClick={() => draft && onResume(draft)} className={recordViewButton}>查看</button>
-      </div>}
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
-        <span className="font-semibold text-blue-700">本卷作答统计</span>
-        <span>累计作答 <b className="text-slate-900">{records.length}</b> 次</span>
-        <span>最高分（客观题自动分） <b className="text-slate-900">{bestScore ?? '—'}</b> / {objMax}</span>
-        <span>最近得分（客观题自动分） <b className="text-slate-900">{records[0]?.score ?? '—'}</b> / {objMax}</span>
-        <span>主观题待 AI 判分 <b className="text-slate-900">{subPending}</b> 分</span>
-        <span>最近用时 <b className="text-slate-900">{records[0]?.minutes ?? '—'}</b> 分钟</span>
-      </div>
-      <p className="mt-4 text-xs font-semibold tracking-widest text-blue-600">电脑端模拟考试</p>
-      <h1 className="mt-2 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
-      <div className="mt-5 grid gap-6 md:grid-cols-[1fr_250px]">
-        <section>
-          <h2 className="font-semibold">完整作答与客观题自动核分</h2>
-          <div className="mt-3 space-y-3 rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
-            <p className="text-xs font-semibold text-slate-700">选择作答方式</p>
-            <label className="flex items-start gap-2 text-xs leading-6 text-slate-600">
-              <input type="radio" name="zh-exam-mode" value="practice" checked={nav.mode === 'practice'} onChange={() => updateSettings({ mode: 'practice' })} className="mt-1.5" />
-              自由练习 · 可自选「即时对答案」或「自主对答案」（什么时候想看答案都可以），不限时
-            </label>
-            <label className="flex items-start gap-2 text-xs leading-6 text-slate-600">
-              <input type="radio" name="zh-exam-mode" value="exam" checked={nav.mode === 'exam'} onChange={() => updateSettings({ mode: 'exam' })} className="mt-1.5" />
-              模拟考试 · 全程不即时判分，150 分钟倒计时，交卷后统一核对
-            </label>
-            <p className="text-[11px] leading-6 text-slate-500">在线开始，作答自动暂存在本机；刷新或退出后可恢复进度，模拟考试按最初截止时间继续计时。判错且有作答的题目会自动写入语文错题本，带真题来源。</p>
-          </div>
-          <ol className="mt-4 space-y-3 text-sm leading-7 text-slate-600">
-            <li>01 · 左侧保留完整原卷与材料，右侧只填电子答案；题干与选项一律以原卷为准，不在答题区重复展示。</li>
-            <li>02 · 选择题点选 A / B / C / D 字母按钮；填空、阅读、应用文与作文键入，自由练习可即时或自主对答案；每题可留文字思路与手绘草稿，按题号自动保存，交卷后可回顾、打印。</li>
-            <li>03 · 作文支持直接打字，也可自备纸张手写后拍照或上传文件。</li>
-            <li>04 · 可标记复查题，题号导航支持左／右切换、显隐与加宽答题区。</li>
-            <li>05 · 每次编辑自动暂存，已保存的作答刷新可恢复；模拟考试退出不暂停计时。</li>
-            <li>06 · 交卷后按 150 分卷面分值显示客观题自动得分与逐题解析，主观题由 AI 老师判分；客观错题同步到语文错题本。</li>
-          </ol>
-          <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">当前答题卡结构已逐页对照本地原卷核验，题干与选项以原卷为准，答题区只提供 A / B / C / D 字母按钮与作答框；客观题 {objMax} 分自动判分，主观题 {subPending} 分（阅读分析、应用文、作文）待 AI 老师判定，本页不计入自动得分，也不把 150 分当作已完成总分。{year === 2014 ? '2014 年阅读 12 题分值已按整数分配，写作结构为应用文 40 分 + 作文 30 分，具体分值以原卷为准。' : ''}</div>
-          <details className="exam-map-toggle mt-4">
+            <div className="zh-ov-mode-grid">
+              <label className="zh-ov-mode" data-mode="practice" data-active={nav.mode === 'practice'}>
+                <input type="radio" name="zh-exam-mode" value="practice" checked={nav.mode === 'practice'} onChange={() => updateSettings({ mode: 'practice' })} className="sr-only" />
+                <div className="zh-ov-mode-top"><span className="zh-ov-mode-tag">自由练习</span><span className="zh-ov-mode-check">已选</span></div>
+                <span className="zh-ov-mode-desc">不限时，可自选「即时对答案」或「自主对答案」，按自己的节奏刷完整套。</span>
+                <span className="zh-ov-radio" aria-hidden="true" />
+              </label>
+              <label className="zh-ov-mode" data-mode="exam" data-active={nav.mode === 'exam'}>
+                <input type="radio" name="zh-exam-mode" value="exam" checked={nav.mode === 'exam'} onChange={() => updateSettings({ mode: 'exam' })} className="sr-only" />
+                <div className="zh-ov-mode-top"><span className="zh-ov-mode-tag">模拟考试</span><span className="zh-ov-mode-check">已选</span></div>
+                <span className="zh-ov-mode-desc">全程不即时判分，{paper.durationMinutes ?? 150} 分钟倒计时，交卷后统一核对。</span>
+                <span className="zh-ov-radio" aria-hidden="true" />
+              </label>
+            </div>
+          </section>
+          <section className="zh-detail-card zh-ov-mobile-detail lg:hidden">
+            {renderDetail(true)}
+          </section>
+          <section className="zh-ov-panel">
+            <div className="zh-ov-panel-head">
+              <h2>作答说明</h2>
+              <span>左侧原卷 · 右侧作答</span>
+            </div>
+            <ol className="zh-ov-steps">
+              <li><span className="zh-ov-step-no">01</span><span><b>左右对照作答。</b>左侧保留完整原卷与材料，右侧只填电子答案，题干与选项一律以原卷为准。</span></li>
+              <li><span className="zh-ov-step-no">02</span><span><b>原卷草稿。</b>草稿可直接手写、圈画在原卷上，整卷与按题分别保存，交卷后可回顾、打印。</span></li>
+              <li><span className="zh-ov-step-no">03</span><span><b>判分与错题本。</b>交卷后按 {fullScore} 分卷面显示选择题自动得分与填空自评得分及逐题解析，主观题由 AI 老师判分；判错且有作答的客观题同步到语文错题本。</span></li>
+            </ol>
+            <details className="zh-ov-fold">
+              <summary>完整说明</summary>
+              <div className="zh-ov-fold-body">
+                <p><b>答题方式：</b>选择题点选 A / B / C / D 字母按钮；填空、阅读、应用文与作文键入。作文支持直接打字，也可自备纸张手写后拍照或上传文件。</p>
+                <p><b>辅助工具：</b>可标记复查题，题号导航支持左／右切换、显隐与加宽答题区；每次编辑自动暂存，刷新或退出后可恢复进度。模拟考试按最初截止时间继续计时，退出不暂停。</p>
+                <p><b>答题卡核验：</b>当前答题卡结构已逐页对照本地原卷核验，本页按 {fullScore} 分卷面显示客观题自动得分（选择自动核对、填空按自评计分），主观题由 AI 老师判分，不显示完整卷面总分。{year === 2014 ? '2014 年阅读 12 题分值已按整数分配，写作结构为应用文 40 分 + 作文 30 分，具体分值以原卷为准。' : ''}</p>
+              </div>
+            </details>
+          </section>
+          <details className="zh-ov-panel zh-ov-advanced exam-map-toggle">
             <summary>调整答题卡（高级）</summary>
-            <div className="mt-3"><QuestionMapEditor subject="chinese" map={questionMap.map(zhToSpec)} onChange={applyQuestionMap} answers={answersForMap} marks={marksForMap} protectedNumbers={protectedNumbers} /></div>
-          </details>
-        </section>
-        <aside className="rounded-2xl bg-slate-50 p-5">
-          <p className="text-xs text-slate-400">试卷信息</p>
-          <p className="mt-4 text-lg font-semibold">大学语文</p>
-          <p className="mt-3 text-sm text-slate-500">{paper.durationMinutes} 分钟 · {fullScore} 分卷面（客观 {objMax} 分自动判分，主观 {subPending} 分待 AI 判分）</p>
-          <p className="mt-3 text-xs leading-6 text-slate-500">自动保存 · 题号导航 · 电子作答</p>
-          {hasUnfinished && draft?.stage === 'taking' && <div className="mt-4 rounded-2xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold">进行中</span>
-              <span className="tabular-nums">{draft.mode === 'exam' ? `剩余 ${formatClock(remainOf(draft))}` : modeLabel(draft.mode)}</span>
+            <div className="zh-ov-advanced-body">
+              <QuestionMapEditor subject="chinese" map={questionMap.map(zhToSpec)} onChange={applyQuestionMap} answers={answersForMap} marks={marksForMap} protectedNumbers={protectedNumbers} />
             </div>
-            <div className="mt-1.5">已答 {answeredCountOf(draft)} / {paper.questions.length} 题</div>
-            <ProgressBar value={answeredCountOf(draft)} max={paper.questions.length} />
-          </div>}
-          {pdfState === 'missing' && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-[11px] leading-5 text-rose-600">原卷 PDF 未挂载 · 补齐后才能开始计时</p>}
-          <button type="button" disabled={pdfState !== 'ready'} onClick={() => onEnter(year)} className={`${primary} mt-6 w-full`}>{pdfState === 'checking' ? '正在检测原卷…' : pdfState === 'missing' ? '原卷未就绪 · 暂时无法开始' : enterLabel(nav.mode, hasUnfinished)}</button>
-          {pdfState === 'ready' && <a href={paper.paperUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center text-xs text-slate-500 underline">仅预览原卷</a>}
+          </details>
+        </div>
+        <aside className="hidden lg:block">
+          <div className="zh-detail-card zh-detail-card--sticky">
+            {renderDetail(false)}
+          </div>
         </aside>
+      </div>
+      <div className="zh-ov-mobile-cta lg:hidden">
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-[11px] text-slate-500">{year} 年 · 浙江专升本 · 大学语文</span>
+          <span className="shrink-0 text-[11px] font-semibold text-[#245476]">{modeName}</span>
+        </div>
+        <button type="button" disabled={pdfState !== 'ready'} onClick={() => onEnter(year)} className="zh-btn-ink mt-2 w-full">{ctaLabel}</button>
       </div>
     </div>
   </div>
@@ -645,7 +763,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   backLabel: string
 }) {
   const [draft, setDraft] = useState<ExamDraft>(() => {
-    const existing = loadDraft(year)
+    const existing = loadDraft(year, nav.mode)
     if (existing?.stage === 'result') return existing
     if (existing && existing.stage === 'taking') {
       if (existing.mode === 'exam' && !existing.deadlineAt) {
@@ -669,8 +787,11 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   const [pdfState, setPdfState] = useState<PdfState>('checking')
   const [pdfNonce, setPdfNonce] = useState(0)
   const [focusedQuestion, setFocusedQuestion] = useState<number | null>(null)
+  const [scratchSignal, setScratchSignal] = useState(0)
+  const [pdfReview, setPdfReview] = useState<{ questionNo: number | null } | null>(null)
   const [uploadBusy, setUploadBusy] = useState(false)
   const [uploadError, setUploadError] = useState('')
+  const [manualAdded, setManualAdded] = useState<Record<number, 'added' | 'exists'>>({})
   const paper = paperOf(year)
   const assets = useLiveQuery(() => db.examAssets.where('attemptId').equals(assetAttemptId(year)).toArray(), [year]) ?? EMPTY_ASSETS
   const scratchId = scratchAttemptId(year, draft.startedAt)
@@ -682,7 +803,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       answer: draft.answers[q.number] || '',
       note: scratchAssets.find(asset => asset.questionNo === q.number && asset.role === 'scratch-note')?.text || '',
       drawing: scratchAssets.find(asset => asset.questionNo === q.number && asset.role === 'scratch')?.dataUrl || null,
-      reference: hasVerifiedAnswer(q) ? answerOrPending(q) : '',
+      reference: draft.stage === 'result' && hasVerifiedAnswer(q) ? answerOrPending(q) : '',
     }))
     if (!openDraftPrintWindow(`${year} 年大学语文真题 · 草稿与思路`, `${modeLabel(draft.mode)} · ${paperTitle(year)}`, items)) {
       setNotice('浏览器拦截了打印窗口，请允许弹出窗口后重试。')
@@ -721,28 +842,25 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     submittingRef.current = true
     setSaving(true)
     try {
+      // 填空题正误只由考生显式自评（答对了 / 答错了）决定，不做全文本全等自动判分，
+      // 避免标点 / 全半角 / 空格差异被误判为错；与复习侧「绝不做自由文本比对」的原则一致。
       const ratings = { ...draft.ratings }
-      if (draft.mode === 'practice' && (draft.answerMode || 'instant') === 'instant' && !auto) {
-        for (const q of scorable) {
-          // 仅对有已核实参考答案的填空题自动核对；主观题/作文留待 AI 判分，缺答案题一律不自动判错。
-          if (q.type === 'blank' && hasVerifiedAnswer(q) && ratings[q.number] === undefined && draft.answers[q.number]?.trim()) {
-            ratings[q.number] = draft.answers[q.number].trim() === q.answer.trim()
-          }
-        }
-      }
       // 主观题不写 ratings，也不计入自动得分与错题本；后续由 AI 老师判正误。
       let wrongCount = 0
+      const recordedWrong = loadDraft(year, draft.mode)?.wrongRecorded || draft.wrongRecorded || []
+      const newlyRecorded: number[] = []
       if (!draft.recorded) {
-        const recordedWrong = loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []
         for (const q of allScorable) {
           if (q.type === 'subjective' || !hasVerifiedAnswer(q)) continue
           const mine = draft.answers[q.number] || ''
           const isWrong = q.type === 'single' ? mine !== q.answer : ratings[q.number] === false
           if (isWrong && mine.trim() && !recordedWrong.includes(q.number)) {
             wrongCount += 1
+            newlyRecorded.push(q.number)
             await recordWrongAnswer({
               id: q.id, subject: 'chinese', type: q.type, question: q.question,
               options: q.options, answer: q.answer, analysis: q.analysis, tag: q.tag,
+              passage: q.material,
               sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo, origin: 'exam',
               sourcePaperUrl: q.sourcePaperUrl, sourceAnswerUrl: q.sourceAnswerUrl,
             }, mine)
@@ -759,10 +877,10 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
         score, total,
         minutes: Math.max(1, Math.round((submittedAt - draft.startedAt) / 60000)), submittedAt,
       })
-      update({ ratings, stage: 'result', submittedAt, recorded: true })
+      update({ ratings, stage: 'result', submittedAt, recorded: true, wrongRecorded: [...new Set([...recordedWrong, ...newlyRecorded])] })
       updateNav({ level: 'result', index: draft.index })
       const doneWord = draft.mode === 'exam' ? '已交卷' : '已完成练习'
-      setNotice(auto ? '考试时间到，已自动交卷。' : wrongCount ? `${doneWord}：${wrongCount} 道错题已写入语文错题本（带真题来源）。` : `${doneWord}：没有需要写入错题本的错题。`)
+      setNotice(auto ? '考试时间到，已自动交卷' : wrongCount ? `${doneWord}：${wrongCount} 道错题已写入语文错题本（带真题来源）` : `${doneWord}：本次没有新增错题`)
     } catch {
       pushToast({ icon: '!', title: '成绩与错题保存失败，请重试' })
     } finally {
@@ -827,18 +945,6 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       : Boolean(draft.answers[q.number]?.trim()) || draft.ratings[q.number] !== undefined
   const isQuestionWrong = (q: ExamQuestion) => draft.mode === 'practice' && canJudgeNow(q) && !isMissingStem(q) && hasVerifiedAnswer(q) && q.type !== 'subjective'
     && (q.type === 'single' ? Boolean(draft.answers[q.number]) && draft.answers[q.number] !== q.answer : draft.ratings[q.number] === false)
-  const scoreParts = [
-    { label: '选择题', list: allScorable.filter(q => q.type === 'single') },
-    { label: '填空题', list: allScorable.filter(q => q.type === 'blank') },
-    { label: '阅读分析', list: allScorable.filter(q => q.subType === 'reading') },
-    { label: '应用文', list: allScorable.filter(q => q.subType === 'practical') },
-    { label: '作文', list: allScorable.filter(q => q.subType === 'essay') },
-  ].filter(part => part.list.length > 0)
-  const objectiveList = allScorable.filter(q => q.type !== 'subjective')
-  const subjectiveList = allScorable.filter(q => q.type === 'subjective')
-  const objectiveScore = objectiveList.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)
-  const objectiveMax = objectiveList.reduce((sum, q) => sum + questionPoints(q), 0)
-  const subjectiveMax = subjectiveList.reduce((sum, q) => sum + questionPoints(q), 0)
   const wrongQuestions = allScorable.filter(q => q.type !== 'subjective' && hasVerifiedAnswer(q) && (q.type === 'single'
     ? Boolean(draft.answers[q.number]?.trim()) && draft.answers[q.number] !== q.answer
     : Boolean(draft.answers[q.number]?.trim()) && draft.ratings[q.number] === false))
@@ -882,15 +988,16 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
 
   const recordWrongOnce = async (q: ExamQuestion, mine: string) => {
     if (!mine.trim() || q.type === 'subjective' || !hasVerifiedAnswer(q)) return
-    if ((loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []).includes(q.number)) return
+    if ((loadDraft(year, draft.mode)?.wrongRecorded || draft.wrongRecorded || []).includes(q.number)) return
     try {
       await recordWrongAnswer({
         id: q.id, subject: 'chinese', type: q.type, question: q.question,
         options: q.options, answer: q.answer, analysis: q.analysis, tag: q.tag,
+        passage: q.material,
         sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo, origin: 'exam',
         sourcePaperUrl: q.sourcePaperUrl, sourceAnswerUrl: q.sourceAnswerUrl,
       }, mine)
-      update({ wrongRecorded: [...new Set([...(loadDraft(year)?.wrongRecorded || draft.wrongRecorded || []), q.number])] })
+      update({ wrongRecorded: [...new Set([...(loadDraft(year, draft.mode)?.wrongRecorded || draft.wrongRecorded || []), q.number])] })
     } catch { pushToast({ icon: '!', title: '错题保存失败，请重试' }) }
   }
   const rateBlank = async (questionNumber: number, isRight: boolean) => {
@@ -900,8 +1007,25 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     update({ ratings: { ...draft.ratings, [questionNumber]: isRight } })
     if (!isRight && mine.trim()) await recordWrongOnce(q, mine)
   }
+  /** 主观题（阅读分析 / 应用文 / 作文）手动加入错题本：不自动判分，入库后按「待 AI 判分」占位。
+   *  questionType 留空，归类靠真题年份 + 题号查题库；passage 映射题干材料。按 sourceId 去重。 */
+  const addSubjectiveToWrongBook = async (q: ExamQuestion) => {
+    try {
+      const existing = (await db.wrongQuestions.toArray()).find(item => item.sourceId === q.id)
+      if (existing) { setManualAdded(prev => ({ ...prev, [q.number]: 'exists' })); return }
+      await db.wrongQuestions.add({
+        subject: 'chinese', sourceId: q.id, question: q.question, answer: q.answer,
+        analysis: q.analysis, tag: q.tag, passage: q.material,
+        sourceYear: q.sourceYear, sourceQuestionNo: q.sourceQuestionNo, origin: 'exam',
+        wrongCount: 0, correctCount: 0, reviewCount: 0, mastery: 0,
+        consecutiveCorrect: 0, lapseCount: 0,
+        nextReviewAt: Date.now() + 24 * 3600 * 1000, createdAt: Date.now(),
+      })
+      setManualAdded(prev => ({ ...prev, [q.number]: 'added' }))
+    } catch { pushToast({ icon: '!', title: '加入错题本失败，请重试' }) }
+  }
   const restart = () => {
-    clearDraft(year)
+    clearDraft(year, draft.mode)
     const fresh = emptyDraft(year, draft.mode, draft.scope, draft.section, draft.answerMode || nav.answerMode)
     saveDraft(fresh)
     setDraft(fresh)
@@ -927,28 +1051,14 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       <div className="mx-auto max-w-4xl">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={backPillClass} onClick={onBack}>{backLabel}</button>
-          <button type="button" onClick={printDrafts} className={backPillClass}>打印草稿与思路</button>
+          <button type="button" onClick={() => setPdfReview({ questionNo: null })} className={backPillClass}>查看原卷草稿</button>
+          <button type="button" onClick={printDrafts} className={backPillClass}>打印答卷与解析</button>
         </div>
         <h1 className="mt-5 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
-          <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试成绩（客观题自动判分，主观题待 AI 判分）' : '练习结果（客观题自动判分，主观题待 AI 判分）'}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-blue-100 bg-white p-3">
-              <p className="text-xs font-semibold text-[#245476]">客观题自动得分</p>
-              <p className="mt-1 text-2xl font-semibold text-blue-600">{objectiveScore}<span className="ml-1 text-xs font-normal text-slate-400">/ {objectiveMax} 分</span></p>
-              <p className="mt-1 text-[11px] leading-5 text-slate-500">仅按已核实参考答案自动判分；缺答案题不计对错。</p>
-            </div>
-            <div className="rounded-xl border border-amber-100 bg-white p-3">
-              <p className="text-xs font-semibold text-amber-800">主观题待 AI 判分</p>
-              <p className="mt-1 text-2xl font-semibold text-amber-700">待判<span className="ml-1 text-xs font-normal text-slate-400">· 共 {subjectiveList.length} 题 / {subjectiveMax} 分</span></p>
-              <p className="mt-1 text-[11px] leading-5 text-slate-500">阅读分析、应用文与作文仅展示参考答案与评分要点，正误与得分后续由 AI 老师判定，不计入自动统计。</p>
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-xs text-slate-500">客观题自动得分</span><span className="text-3xl font-semibold text-slate-900">{objectiveScore}</span><span className="text-sm text-slate-400">/ {objectiveMax} 分 · {fullScore} 分卷面中主观题 {subjectiveMax} 分待 AI 判分，本页不合计总分</span></div>
-          <p className="mt-2 text-xs leading-6 text-slate-500">分项明细：{scoreParts.map((part, i) => <span key={part.label}>{i > 0 ? '　' : ''}{part.label}：{part.list.some(q => q.type === 'subjective')
-            ? <b>待 AI 判分（{part.list.reduce((sum, q) => sum + questionPoints(q), 0)} 分）</b>
-            : <b>{part.list.reduce((sum, q) => sum + scoreOf(q, draft.ratings, draft.answers), 0)} / {part.list.reduce((sum, q) => sum + questionPoints(q), 0)}</b>}</span>)}</p>
-          <p className="mt-1 text-xs leading-6 text-slate-500">未作答 {unanswered} 题 · 错题 {wrongQuestions.length} 题{notice ? ` · ${notice}` : ''}。主观题（阅读分析、应用文、作文）由 AI 老师判分，本页不计入自动得分与错题本；只有有作答、有已核实参考答案且判错的客观题才同步到语文错题本。</p>
+          <h2 className="text-base font-semibold">{draft.mode === 'exam' ? '模拟考试 · 答卷已提交' : '练习 · 答卷已提交'}</h2>
+          <p className="mt-2 text-xs leading-6 text-slate-500">本页按 {fullScore} 分卷面显示选择题自动得分与填空自评得分，主观题待 AI 老师判分，不显示完整卷面总分。下方可逐题回顾我的答案、参考答案与解题思路，也可查看原卷草稿并打印留档。</p>
+          <p className="mt-2 text-xs leading-6 text-slate-500">未作答 {unanswered} 题{notice ? ` · ${notice}` : ''}。有作答且判错的客观题已同步到语文错题本。</p>
         </div>
         <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -982,16 +1092,15 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                 <p>参考答案：<b className={hasVerifiedAnswer(q) ? 'text-emerald-700' : 'text-slate-500'}>{answerOrPending(q)}</b></p>
               </div>
               {renderEssayAssets(q.number)}
-              <QuestionScratch
-                questionNo={q.number}
-                assets={scratchAssets.filter(asset => asset.questionNo === q.number)}
-                onSaveNote={() => {}}
-                onSaveDrawing={() => {}}
-                readOnly
-                defaultOpen
-              />
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => setPdfReview({ questionNo: q.number })} className="min-h-9 rounded-lg border border-[#b9d1dd] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#eaf1f6]">查看本题原卷草稿</button>
+                <span className="text-[11px] text-slate-400">草稿直接写画在原卷上，整卷与本题分别保存</span>
+              </div>
               {q.analysis?.trim() && <p className="mt-1 text-xs leading-6 text-slate-500">解析：{q.analysis}</p>}
               {q.type === 'subjective' && <p className="mt-2 text-xs leading-6 text-slate-500">{isEssayQuestion ? '作文正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。' : '主观题正误与得分后续由 AI 老师判定，本页不计入自动统计；参考答案与评分要点供对照。'}</p>}
+              {q.type === 'subjective' && !isMissingStem(q) && <div className="mt-2">
+                <button type="button" onClick={() => void addSubjectiveToWrongBook(q)} className="min-h-9 rounded-lg border border-[#b9d1dd] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#eaf1f6]">{manualAdded[q.number] === 'added' ? '已加入错题本 ✓' : manualAdded[q.number] === 'exists' ? '已在错题本' : '加入错题本（待 AI 判分）'}</button>
+              </div>}
               {q.type !== 'subjective' && !hasVerifiedAnswer(q) && <p className="mt-2 text-xs leading-6 text-slate-500">参考答案待补，不自动判错，请对照原卷 PDF 自行核对。</p>}
               {q.type === 'blank' && hasVerifiedAnswer(q) && <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-slate-400">自评：</span>
@@ -1011,13 +1120,27 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
           <button type="button" className={primary} onClick={onBack}>{backLabel.replace('← ', '')}</button>
         </div>
       </div>
+      {pdfReview && <div className="fixed inset-0 z-[70] flex flex-col bg-slate-900/60 p-2 md:p-5" role="dialog" aria-label="原卷草稿回顾">
+        <div className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
+            <div>
+              <h3 className="text-sm font-semibold">原卷草稿 · {paperTitle(year)}</h3>
+              <p className="text-[11px] text-slate-400">整卷与各题草稿分别保存，可切换查看并打印</p>
+            </div>
+            <button type="button" onClick={() => setPdfReview(null)} className={backPillClass}>关闭</button>
+          </div>
+          <div className="min-h-0 flex-1">
+            <PdfPaperScratch key={pdfReview.questionNo ?? 'all'} url={paper.paperUrl} attemptId={scratchId} title={`${year} 年大学语文真题`} subtitle={modeLabel(draft.mode)} questionNumbers={paperQuestions(year).map(q => q.number)} reviewQuestion={pdfReview.questionNo} readOnly />
+          </div>
+        </div>
+      </div>}
     </div>
   }
 
   const picked = current ? draft.answers[current.number] : undefined
   const choiceGraded = draft.mode === 'practice' && answerMode === 'instant' && current?.type === 'single' && Boolean(picked) && !isMissingStem(current) && hasVerifiedAnswer(current)
   const manualRevealed = draft.mode === 'practice' && answerMode === 'manual' && current?.type === 'single' && revealed.includes(current.number)
-  const selfRevealed = draft.mode === 'practice' && current && current.type !== 'single' && !isEssay(current) && (draft.ratings[current.number] !== undefined || (answerMode === 'manual' && revealed.includes(current.number)))
+  const selfRevealed = draft.mode === 'practice' && current && current.type !== 'single' && !isEssay(current) && (draft.ratings[current.number] !== undefined || revealed.includes(current.number))
   const currentWrong = draft.mode === 'practice' && current && isQuestionWrong(current)
   const filtered = questions.filter(q => navFilter === 'all'
     || (navFilter === 'marked' ? marks.includes(q.number) : !isAnswered(q)))
@@ -1074,7 +1197,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
   return <div className="exam-workspace zh-workspace fixed inset-0 z-50 flex min-w-0 flex-col bg-slate-100 text-slate-900">
     <header className="exam-workspace-header zh-header flex shrink-0 flex-nowrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-0.5 sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <button type="button" onClick={onBack} title={backLabel} aria-label={backLabel.replace('← ', '保存并退出 · ')} className={backPillClass}><span aria-hidden="true">←</span>保存并退出 · {backLabel.replace('← ', '')}</button>
+        <button type="button" onClick={onBack} title={backLabel} aria-label={backLabel.replace('← ', '保存并退出 · ')} className={backPillClass}><span aria-hidden="true">←</span><span className="sm:hidden">返回</span><span className="hidden sm:inline">保存并退出 · {backLabel.replace('← ', '')}</span></button>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{paperTitle(year)}</h1>
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -1090,15 +1213,10 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
     {nav.panelCollapsed && <button type="button" onClick={() => updateNav({ panelCollapsed: false })} className="zh-panel-reopen">展开答题区 »</button>}
     <div className={`zh-taking-layout flex min-h-0 flex-1 ${nav.navPosition === 'left' ? 'flex-row-reverse' : ''}`} data-pos={nav.navPosition} data-wide={wideNav ? 'true' : 'false'} data-nav-hidden={nav.navHidden ? 'true' : 'false'} data-full-width={nav.fullWidth ? 'true' : 'false'} data-panel-collapsed={nav.panelCollapsed ? 'true' : 'false'}>
       <section id="exam-paper-panel" aria-label="原卷与材料" data-active={mobileTab === 'paper'} className={`${mobileTab === 'paper' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-1 flex-col bg-slate-200/70 p-1.5 lg:flex lg:p-2`}>
-        <div className="zh-paper-float">
-          <span className="zh-paper-label">原卷 PDF
-            <span className="zh-paper-tip" tabIndex={0} role="note" aria-label="原卷 PDF 使用提示" title="分屏宽度改变后，如原卷横向裁切，请在 PDF 工具栏选择“适应宽度”或缩小；手机内嵌 PDF 无法翻页时请用“新窗口打开 PDF”。切换不会清空答案。">?</span>
-          </span>
-          <a href={paper.paperUrl} target="_blank" rel="noreferrer" className="font-medium text-blue-600">新窗口打开</a>
-          <button type="button" onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})} className="hidden text-slate-600 sm:inline">专注全屏</button>
-        </div>
         {pdfState === 'checking' ? <div role="status" className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-3 rounded-xl bg-white text-xs text-slate-500"><span aria-hidden="true" className="h-6 w-6 animate-spin rounded-full border-[3px] border-slate-200 border-t-blue-600" />正在检查原卷 PDF…</div>
-          : pdfState === 'ready' ? <iframe title={`${year} 年大学语文真题原卷`} src={`${paper.paperUrl}#toolbar=1&navpanes=0&view=FitH`} className="min-h-0 w-full flex-1 rounded-xl border-0 bg-white" />
+          : pdfState === 'ready' ? <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <PdfPaperScratch url={paper.paperUrl} attemptId={scratchId} title={`${year} 年大学语文真题`} subtitle={modeLabel(draft.mode)} questionNumbers={paperQuestions(year).map(q => q.number)} currentQuestion={current?.number} focusRequest={{ questionNo: current?.number ?? 1, signal: scratchSignal }} />
+          </div>
           : <div data-testid="exam-pdf-missing" className="min-h-0 w-full flex-1 overflow-y-auto rounded-xl bg-white p-3">
             <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-800">
               <span aria-hidden="true" className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-rose-500 text-[10px] font-bold text-white">!</span>
@@ -1115,8 +1233,10 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
       <aside id="exam-answer-panel" aria-label="电子答题工作台" data-active={mobileTab === 'answer'} className={`zh-answer-panel ${mobileTab === 'answer' ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col border-l border-slate-200 bg-white lg:flex`}>
         <div className="exam-answer-heading zh-answer-heading flex shrink-0 flex-nowrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-1 sm:px-4">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="shrink-0 text-sm font-semibold">电子答题工作台</h2>
-            <span role="status" className="hidden truncate text-[11px] text-slate-400 xl:inline">{draft.mode === 'exam' ? '模拟考试' : '自由练习'} · 已答 {answeredCount}/{scorable.length} · 满分 {fullScore} 分 · 已自动暂存</span>
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold leading-5">电子答题工作台</h2>
+              <span role="status" className="hidden truncate text-[11px] leading-4 text-slate-400 min-[1440px]:block">{draft.mode === 'exam' ? '模拟考试' : '自由练习'} · 已答 {answeredCount}/{scorable.length} · {fullScore} 分 · 已暂存</span>
+            </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
             {!nav.navHidden && <div className="flex gap-1" role="group" aria-label="题号导航位置">
@@ -1147,7 +1267,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
                       className={`min-h-9 rounded-lg px-2.5 py-1 text-xs ${answerMode === value ? 'bg-blue-600 font-semibold text-white' : 'border border-slate-200 bg-white text-slate-500'}`}>{label}</button>)}
                 </div>}
                 <button type="button" onClick={() => toggleMark(current.number)} className={`rounded-lg border px-3 py-2 text-xs ${marks.includes(current.number) ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-slate-200 text-slate-500'}`}>{marks.includes(current.number) ? '取消标记' : '标记复查'}</button>
-                <button type="button" onClick={printDrafts} className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 hover:border-blue-300 hover:text-blue-700">打印草稿</button>
+                <button type="button" onClick={() => setScratchSignal(value => value + 1)} className={`rounded-lg border px-3 py-2 text-xs ${scratchAssets.some(asset => asset.role === 'pdf-scratch' && asset.questionNo === current.number) ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:border-blue-300 hover:text-blue-700'}`}>原卷草稿</button>
               </div>
             </div>
             <p className="mt-4 rounded-xl bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-500">题干与选项以原卷 PDF 为准，本区只填答案；请对照原卷题面选择或作答。</p>
@@ -1168,12 +1288,6 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
               })}
             </div>}
             {isMissingStem(current) && <p className="mt-2 text-[11px] text-slate-400">本题题库核验状态未入库，不计入自动得分，也不写入错题本；仍可对照原卷作答留档。</p>}
-            <QuestionScratch
-              questionNo={current.number}
-              assets={scratchAssets.filter(asset => asset.questionNo === current.number)}
-              onSaveNote={text => void saveScratchAsset(scratchId, current.number, 'scratch-note', '', text || undefined)}
-              onSaveDrawing={data => void saveScratchAsset(scratchId, current.number, 'scratch', data || '')}
-            />
               {(current.type === 'blank' || (current.type === 'subjective' && !isEssay(current))) && <>
                 <textarea className="mt-5 w-full min-h-24 rounded-xl border border-slate-200 bg-white p-3 text-sm leading-7 text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" aria-label={`第 ${current.number} 题答案`} value={draft.answers[current.number] || ''}
                   onChange={event => update({ answers: { ...draft.answers, [current.number]: event.target.value } })}
@@ -1240,7 +1354,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, backLabel }: {
             <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
               {currentWrong && <span className="text-xs text-red-600">本题判错</span>}
               <button type="button" disabled={draft.index === 0} onClick={() => update({ index: draft.index - 1 })} className={`${btn} flex-1`}>上一题</button>
-              {draft.mode === 'practice' && answerMode === 'instant' && current.type === 'blank' && !isMissingStem(current) && hasVerifiedAnswer(current) && draft.ratings[current.number] === undefined && <button type="button" onClick={() => void rateBlank(current.number, draft.answers[current.number]?.trim() === current.answer.trim())} className={btn}>对照参考答案自评</button>}
+              {draft.mode === 'practice' && answerMode === 'instant' && current.type === 'blank' && !isMissingStem(current) && hasVerifiedAnswer(current) && draft.ratings[current.number] === undefined && !revealed.includes(current.number) && <button type="button" onClick={() => toggleReveal(current.number)} className={btn}>对照参考答案自评</button>}
               {draft.mode === 'practice' && answerMode === 'manual' && !isEssay(current) && !isMissingStem(current) && <button type="button" onClick={() => toggleReveal(current.number)} className={btn}>{revealed.includes(current.number) ? '收起答案' : '对答案'}</button>}
               <span className="text-xs tabular-nums text-slate-400">{draft.index + 1}/{questions.length}</span>
               {draft.index < questions.length - 1
@@ -1307,11 +1421,10 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
     updateNav(patch)
     const year = navRef.current.year
     if (year === null) return
-    const draft = loadDraft(year)
-    if (!draft || draft.stage !== 'taking') return
+    const draft = loadDraft(year, navRef.current.mode)
+    if (!draft || draft.stage !== 'taking' || (patch.mode && patch.mode !== draft.mode)) return
     const next: ExamDraft = {
       ...draft,
-      ...(patch.mode ? { mode: patch.mode } : {}),
       ...(patch.scope ? { scope: patch.scope } : {}),
       ...(patch.section ? { section: patch.section } : {}),
       ...(patch.answerMode ? { answerMode: patch.answerMode } : {}),
@@ -1360,17 +1473,21 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
   const goList = () => { updateNav({ level: 'list', year: null, returnTo: 'list', scrollTop: 0 }); resetScroll() }
   const goOverview = (year: number, returnTo: 'list' | 'overview' = 'list') => { updateNav({ level: 'overview', year, returnTo, scrollTop: 0 }); resetScroll() }
   const goTaking = (year: number) => {
-    const draft = loadDraft(year)
-    if (draft?.stage === 'result') clearDraft(year)
-    updateNav({ level: 'taking', year, index: 0, returnTo: 'overview', scrollTop: 0 })
+    const mode = navRef.current.mode
+    const draft = loadDraft(year, mode)
+    if (draft?.stage === 'result') clearDraft(year, mode)
+    saveLastChoice(year, mode)
+    updateNav({ level: 'taking', year, mode, index: 0, returnTo: 'overview', scrollTop: 0 })
     resetScroll()
   }
   const goResume = (draft: ExamDraft, returnTo: 'list' | 'overview' = 'list') => {
+    saveLastChoice(draft.year, draft.mode)
     updateNav({ level: 'taking', year: draft.year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, returnTo, scrollTop: 0 })
     resetScroll()
   }
-  const goReview = (year: number, returnTo: 'list' | 'overview' = 'list') => {
-    const draft = loadDraft(year)
+  const goReview = (year: number, mode?: ExamMode, returnTo: 'list' | 'overview' = 'list') => {
+    const targetMode = mode || navRef.current.mode
+    const draft = loadDraft(year, targetMode)
     if (!draft || draft.stage !== 'result') return
     updateNav({ level: 'taking', year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, returnTo, scrollTop: 0 })
     resetScroll()
@@ -1387,12 +1504,17 @@ export default function Companion({subject,section}:{subject:'chinese'|'math';se
   if (subject === 'chinese' && section === 'exam') {
     const level = nav.year === null ? 'list' : nav.level
     return <div className="academy-list">
-      {level === 'list' && <ChineseExamList nav={nav} onStart={year => goOverview(year, 'list')}
-        onResume={draft => goResume(draft, 'list')} onReview={year => goReview(year, 'list')}
-        onOpenOverview={year => goOverview(year, 'list')} updateSettings={updateSettings} />}
+      {level === 'list' && <ChineseExamList nav={nav} onStart={(year, mode) => { saveLastChoice(year, mode); updateNav({ mode }); goOverview(year, 'list') }}
+        onResume={draft => goResume(draft, 'list')} onReview={(year, mode) => goReview(year, mode, 'list')}
+        onOpenOverview={year => goOverview(year, 'list')}
+        onContinueLast={choice => {
+          const draft = loadDraft(choice.year, choice.mode)
+          if (draft?.stage === 'taking') goResume(draft, 'list')
+          else { updateNav({ mode: choice.mode }); goOverview(choice.year, 'list') }
+        }} />}
       {level === 'overview' && nav.year !== null && <ChineseExamOverview year={nav.year} nav={nav} updateSettings={updateSettings}
-        onEnter={goTaking} onBack={goList} onResume={draft => goResume(draft, 'overview')}
-        onReview={year => goReview(year, 'overview')} />}
+        onEnter={goTaking} onBack={goList}
+        onReview={(year, mode) => goReview(year, mode, 'overview')} />}
       {(level === 'taking' || level === 'result') && nav.year !== null && <ChineseExamTaking key={`${nav.year}-${nav.mode}-${nav.scope}-${nav.section}`}
         year={nav.year} nav={nav} updateNav={updateNav} onBack={backFromExam} backLabel={backLabel} />}
     </div>

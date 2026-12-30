@@ -89,7 +89,7 @@ export default function NarratedLessonVideo({
       onPlay={() => setEnded(false)}
       onError={() => setMediaError(true)}
     >
-      <source src={video.voices[voice] ?? video.src} type="video/mp4" onError={() => setMediaError(true)} />
+      <source src={video.voices?.[voice] ?? video.src} type="video/mp4" onError={() => setMediaError(true)} />
       <track kind="captions" src={video.captions} srcLang="zh-CN" label="中文字幕文本" />
       <track kind="chapters" src={video.chapters} srcLang="zh-CN" label="讲解章节" />
       你的浏览器暂不支持视频播放，可使用下面的图文练习。

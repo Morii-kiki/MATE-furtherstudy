@@ -65,31 +65,36 @@ export const scheduleWrongReview = (question: WrongQuestion, rating: WrongReview
 const sameQuestion = (stored: WrongQuestion, incoming: ReviewItem) =>
   incoming.id ? stored.sourceId === incoming.id || (!stored.sourceId && stored.question === incoming.question) : stored.question === incoming.question
 
-const questionRecord = (question: ReviewItem, wrongCount: number, lastWrongAnswer?: string): Omit<WrongQuestion, 'id'> => ({
-  questionImageUrl: question.questionImageUrl,
-  answerImageUrl: question.answerImageUrl,
-  subject: question.subject,
-  sourceId: question.id,
-  questionType: question.type,
-  question: question.question,
-  options: question.options,
-  answer: question.answer,
-  analysis: question.analysis,
-  tag: question.tag,
-  passage: question.passage,
-  sourceYear: question.sourceYear,
-  sourceQuestionNo: question.sourceQuestionNo,
-  origin: question.origin || wrongOriginOf(question),
-  lastWrongAnswer,
-  wrongCount,
-  correctCount: 0,
-  reviewCount: 0,
-  mastery: 0,
-  consecutiveCorrect: 0,
-  lapseCount: wrongCount > 0 ? 1 : 0,
-  nextReviewAt: Date.now() + DAY,
-  createdAt: Date.now(),
-})
+const questionRecord = (question: ReviewItem, wrongCount: number, lastWrongAnswer?: string): Omit<WrongQuestion, 'id'> => {
+  const now = Date.now()
+  return {
+    questionImageUrl: question.questionImageUrl,
+    answerImageUrl: question.answerImageUrl,
+    subject: question.subject,
+    sourceId: question.id,
+    questionType: question.type,
+    question: question.question,
+    options: question.options,
+    answer: question.answer,
+    analysis: question.analysis,
+    tag: question.tag,
+    passage: question.passage,
+    sourceYear: question.sourceYear,
+    sourceQuestionNo: question.sourceQuestionNo,
+    origin: question.origin || wrongOriginOf(question),
+    lastWrongAnswer,
+    // 只有真正答错时才有做错记录；手动加入的错题不记错答
+    wrongHistory: wrongCount > 0 ? [{ answer: lastWrongAnswer || '', wrongAt: now }] : undefined,
+    wrongCount,
+    correctCount: 0,
+    reviewCount: 0,
+    mastery: 0,
+    consecutiveCorrect: 0,
+    lapseCount: wrongCount > 0 ? 1 : 0,
+    nextReviewAt: now + DAY,
+    createdAt: now,
+  }
+}
 
 export const addToWrongBook = async (question: ReviewItem): Promise<boolean> => {
   const existing = (await db.wrongQuestions.toArray()).find((stored) => sameQuestion(stored, question))
@@ -105,6 +110,12 @@ export const recordWrongAnswer = async (question: ReviewItem, answer?: string): 
     return { added: true, id }
   }
 
+  // 合并到同一条错题，同时保留这一次的错答与时间；旧记录没有逐次历史时先折成一条“较早累计”
+  const now = Date.now()
+  const history = existing.wrongHistory?.length
+    ? existing.wrongHistory
+    : existing.wrongCount > 0 ? [{ answer: existing.lastWrongAnswer || '', legacyCount: existing.wrongCount }] : []
+  const wrongAnswer = answer?.trim() ? answer : existing.lastWrongAnswer
   await db.wrongQuestions.update(existing.id, {
     questionImageUrl: question.questionImageUrl || existing.questionImageUrl,
     answerImageUrl: question.answerImageUrl || existing.answerImageUrl,
@@ -115,12 +126,13 @@ export const recordWrongAnswer = async (question: ReviewItem, answer?: string): 
     sourceYear: existing.sourceYear || question.sourceYear,
     sourceQuestionNo: existing.sourceQuestionNo || question.sourceQuestionNo,
     origin: existing.origin || wrongOriginOf(question),
-    lastWrongAnswer: answer,
+    lastWrongAnswer: wrongAnswer,
+    wrongHistory: [...history, { answer: answer || '', wrongAt: now }],
     wrongCount: existing.wrongCount + 1,
     mastery: clampMastery(getMasteryScore(existing) - 20),
     consecutiveCorrect: 0,
     lapseCount: (existing.lapseCount ?? 0) + 1,
-    nextReviewAt: Date.now() + DAY,
+    nextReviewAt: now + DAY,
   })
   return { added: false, id: existing.id }
 }

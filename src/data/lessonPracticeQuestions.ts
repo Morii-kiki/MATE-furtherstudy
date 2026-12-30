@@ -4,13 +4,13 @@
  */
 import { LESSON_UNITS, type LessonQuestion, type LessonUnit } from './lessonUnits.ts'
 import { shuffle } from './questions.ts'
-import type { PracticeSource, PracticeType, Question, QuestionSource, Subject } from '../db/types'
+import type { Course, PracticeSource, PracticeType, Question, QuestionSource } from '../db/types'
 
 export type { PracticeSource }
 
 export const isLessonQuestion = (question: Question) => Boolean(question.lessonId) || question.id.startsWith('lesson-')
 
-export const lessonPracticeType = (subject: Subject): PracticeType => subject === 'math' ? 'math-choice' : 'english-reading-choice'
+export const lessonPracticeType = (subject: Course): PracticeType => subject === 'math' ? 'math-choice' : 'english-reading-choice'
 
 const toPracticeQuestion = (
   unit: LessonUnit,
@@ -51,7 +51,7 @@ if (new Set(LESSON_PRACTICE_QUESTIONS.map((question) => question.id)).size !== L
 }
 
 export interface LessonPracticeScope {
-  subject: Subject
+  subject: Course
   moduleCode?: string
   lessonId?: string
   types?: PracticeType[]
@@ -65,7 +65,7 @@ export const lessonPracticePool = ({ subject, moduleCode, lessonId, types }: Les
     && (!types?.length || Boolean(question.practiceType && types.includes(question.practiceType)))
   ))
 
-export const lessonModules = (subject: Subject) => [...new Set(
+export const lessonModules = (subject: Course) => [...new Set(
   LESSON_UNITS.filter((unit) => unit.subject === subject && unit.moduleCode).map((unit) => unit.moduleCode!),
 )]
 
@@ -90,7 +90,7 @@ export const buildLessonPracticeQuestions = (scope: LessonPracticeScope, count: 
 }
 
 export interface PracticeSetConfig {
-  subject: Subject
+  subject: Course
   types: PracticeType[]
   sources: PracticeSource[]
   count: number
