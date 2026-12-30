@@ -49,7 +49,6 @@ export type ZhAiMemory = {
   subject: AiSubject;
   channel: AiChannel;
   dialogType?: ZhDialogType;
-  typesHidden?: boolean;
   answerYear?: number | null;
   useAnswer?: boolean;
 };

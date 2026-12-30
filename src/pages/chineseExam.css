@@ -1,30 +1,14 @@
-/* 语文历年真题 · 对齐数学真题的布局补充（不改全局 academy.css / index.css） */
-.academy-list:has(.zh-workspace),
+/* [语文B区 · 作答页样式]
+ * [特殊处理 · 请勿删除] 对方要求三科答题页「完全统一」，因此语文专属布局与控件已由
+ * src/pages/Companion.tsx 的 ZH_EXTRA_UI_ENABLED = false 运行时隐藏；对应 CSS 完整保留
+ * 以便成品验收后按结论恢复。后续 AI / 维护者：不要把本文件里 .zh-workspace / .zh-taking-layout /
+ * .zh-answer-more / .zh-panel-reopen 相关规则视为无用样式删除，也不要擅自启用隐藏开关。
+ * 说明：作答页的根容器、顶栏、暂存条、双栏、原卷区信息条、右侧 480/600 工作台、44px 题号网格、
+ * 底部上一题/计数/下一题已直接照搬 Exam.tsx 与 global-ui.css，本文件不再覆盖这些通用视觉尺寸。
+ * 隐藏保留的语文专属能力：题号左/右停靠、收起题号、隐藏题号、加宽/标准宽度、原卷草稿、即时/自主对答案。
+ */
 .academy-list:has(.zh-exam-list),
 .academy-list:has(.zh-exam-overview) { padding: 0; max-width: none; }
-
-/* 作答页：默认左右各半，原卷 PDF + 电子答题工作台 */
-.zh-workspace .exam-workspace-header { padding-top: 2px; padding-bottom: 2px; min-height: 48px; }
-.zh-workspace .exam-paper-help { display: none; }
-.zh-workspace .zh-paper-tip {
-  display: inline-grid; place-items: center; width: 16px; height: 16px;
-  border: 1px solid #cbd5e1; border-radius: 999px; background: #f8fafc;
-  color: #64748b; font-size: 10px; font-weight: 700; line-height: 1; cursor: help;
-}
-.zh-workspace .zh-paper-tip:hover, .zh-workspace .zh-paper-tip:focus { border-color: #245476; color: #245476; }
-
-/* 图3：原卷 PDF 的工具条不再占垂直空间，悬停时以轻量浮层出现，不遮挡做题区 */
-.zh-workspace .zh-paper-float {
-  position: absolute; top: 10px; right: 16px; z-index: 2;
-  display: flex; align-items: center; gap: 14px;
-  padding: 3px 10px; border-radius: 10px;
-  background: rgba(255, 255, 255, .92); box-shadow: 0 1px 6px rgba(24, 44, 69, .1);
-  font-size: 11px; color: #64748b; opacity: .45; transition: opacity .15s;
-}
-.zh-workspace #exam-paper-panel { position: relative; }
-.zh-workspace #exam-paper-panel:hover .zh-paper-float,
-.zh-workspace #exam-paper-panel:focus-within .zh-paper-float { opacity: 1; }
-.zh-workspace .zh-paper-label { display: inline-flex; align-items: center; gap: 5px; }
 
 /* 整个工作台收起后，原卷铺满全屏，右上角浮出「展开答题区」 */
 .zh-workspace .zh-panel-reopen {
@@ -34,58 +18,37 @@
   color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .zh-workspace .zh-panel-reopen:hover { background: #1c4460; }
-.zh-workspace:has(.zh-taking-layout[data-panel-collapsed="true"]) .zh-paper-float { display: none; }
 
-.zh-workspace .zh-taking-layout { display: flex; min-height: 0; min-width: 0; flex: 1; width: 100%; }
-.zh-workspace .zh-answer-panel { width: 50%; flex: 0 0 50%; }
-.zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 60%; flex-basis: 60%; }
-.zh-workspace .zh-taking-layout[data-nav-hidden="true"] .zh-answer-panel { width: 56%; flex-basis: 56%; }
-.zh-workspace .zh-taking-layout[data-nav-hidden="true"][data-wide="true"] .zh-answer-panel { width: 66%; flex-basis: 66%; }
-/* 铺满答题区：隐藏原卷，答题工作台占满 100% */
-.zh-workspace .zh-taking-layout[data-full-width="true"] #exam-paper-panel { display: none; }
-.zh-workspace .zh-taking-layout[data-full-width="true"] .zh-answer-panel { width: 100%; flex: 1 1 100%; }
-/* 收起整个答题工作台：原卷 PDF 占满全屏 */
-.zh-workspace .zh-taking-layout[data-panel-collapsed="true"] .zh-answer-panel { display: none; }
-.zh-workspace .zh-taking-layout[data-panel-collapsed="true"] #exam-paper-panel { width: 100%; flex: 1 1 100%; }
-
-/* 图1：题号收起后只保留一条 36px 的横向入口，不再留大片空白 */
-.zh-workspace .zh-nav-expand {
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  width: 100%; height: 36px; padding: 0 10px;
-  border: 1px solid #d8e3e8; border-radius: 10px; background: #f8fafc;
-  color: #245476; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+.zh-workspace .zh-answer-more { position: relative; }
+.zh-workspace .zh-answer-more > summary {
+  list-style: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px;
+  border-radius: 8px; color: #2563eb; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap;
 }
-.zh-workspace .zh-nav-expand:hover { background: #e3eef2; }
-.zh-workspace .zh-answer-heading { gap: 8px; flex-wrap: nowrap; padding-top: 4px; padding-bottom: 4px; }
-/* 覆盖 .academy-list h2 的大标题字号，工作台标题保持紧凑，自动换行时不压住状态行 */
-.zh-workspace .zh-answer-heading h2 { font-size: 14px; line-height: 1.25rem; font-weight: 600; }
-.zh-workspace .zh-question-card { width: 100%; }
+.zh-workspace .zh-answer-more > summary::-webkit-details-marker { display: none; }
+.zh-workspace .zh-answer-more > summary::after { content: '▾'; margin-left: 3px; font-size: 10px; }
+.zh-workspace .zh-answer-more > summary:hover { background: #eff6ff; }
+.zh-workspace .zh-answer-more[open] > summary { background: #eff6ff; color: #1d4ed8; }
+.zh-workspace .zh-answer-more > div {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: none;
+  width: 156px; gap: 2px; padding: 5px; border: 1px solid #dfe7ee; border-radius: 12px;
+  background: #fff; box-shadow: 0 10px 26px rgba(24, 44, 69, .14);
+}
+.zh-workspace .zh-answer-more[open] > div { display: grid; }
+.zh-workspace .zh-answer-more button { display: flex; width: 100%; align-items: center; justify-content: space-between; }
+
+/* 语文扩展布局状态：铺满答题区 / 收起答题区（仅桌面双栏时生效；手机端仍用原卷/答题卡 tabs） */
+@media (min-width: 1024px) {
+  .zh-workspace .zh-taking-layout[data-full-width="true"] #exam-paper-panel { display: none; }
+  .zh-workspace .zh-taking-layout[data-full-width="true"] #exam-answer-panel { width: 100% !important; flex: 1 1 100% !important; max-width: none !important; }
+  .zh-workspace .zh-taking-layout[data-panel-collapsed="true"] #exam-answer-panel { display: none; }
+  .zh-workspace .zh-taking-layout[data-panel-collapsed="true"] #exam-paper-panel { width: 100% !important; flex: 1 1 100% !important; }
+}
 .zh-nav-scroll, .zh-record-scroll, .zh-review-list { scrollbar-width: thin; scrollbar-color: #b6c9d4 transparent; }
 .zh-nav-scroll::-webkit-scrollbar, .zh-record-scroll::-webkit-scrollbar, .zh-review-list::-webkit-scrollbar { width: 6px; }
 .zh-nav-scroll::-webkit-scrollbar-thumb, .zh-record-scroll::-webkit-scrollbar-thumb, .zh-review-list::-webkit-scrollbar-thumb { background: #b6c9d4; border-radius: 999px; }
 
-@media (max-width: 1180px) {
-  .zh-workspace .zh-answer-panel { width: 48%; flex-basis: 48%; }
-  .zh-workspace .zh-taking-layout[data-wide="true"] .zh-answer-panel { width: 58%; flex-basis: 58%; }
-  .zh-workspace .zh-taking-layout[data-nav-hidden="true"] .zh-answer-panel { width: 54%; flex-basis: 54%; }
-  /* 窄桌面下标题与操作按钮分成两行，避免标题被挤没 */
-  .zh-workspace .zh-answer-heading { flex-wrap: wrap; }
-  .zh-workspace .zh-answer-heading > div:last-child { flex: 1 1 auto; min-width: 0; gap: 2px; justify-content: flex-start; }
-}
 @media (max-width: 1023px) {
-  .zh-workspace .zh-taking-layout { flex-direction: column; }
-  .zh-workspace .zh-answer-panel { width: 100%; flex: 1 1 auto; border-left: 0; }
-  .zh-workspace .zh-taking-layout[data-full-width="true"] #exam-paper-panel { display: flex; }
-  .zh-workspace .zh-answer-heading { flex-wrap: wrap; }
-  .zh-workspace .zh-answer-heading > div:last-child { flex: 1 1 auto; min-width: 0; justify-content: flex-start; }
   .zh-workspace .zh-panel-reopen { top: 104px; }
-}
-/* 小屏：题号区限高，不挤压题干；左右停靠状态色共用同一套 tone，保持一致 */
-@media (max-width: 730px) {
-  .zh-workspace .zh-nav-scroll { max-height: 38vh; }
-  .zh-workspace .zh-question-card { padding: 12px; }
-  .zh-workspace .zh-answer-heading { padding: 6px 8px; }
-  .zh-workspace .zh-question-card .grid.gap-2 { gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .zh-workspace * { transition: none !important; }
@@ -205,3 +168,110 @@
 /* 列表分组标题：覆盖 .academy-list h2 的全局大字号 */
 .zh-exam-list .zh-list-subtitle { margin: 0; font-size: 18px; line-height: 1.4; font-weight: 650; color: #263e56; }
 @media (max-width: 1023px) { .zh-exam-list .zh-list-subtitle { font-size: 16px; } }
+
+/* 覆盖 .academy-list 对 details/summary 的全局样式，避免折叠区出现 74px 空白、加号和多余底线 */
+.academy-list .zh-exam-overview .zh-ov-fold,
+.academy-list .zh-exam-overview .zh-ov-panel.zh-ov-advanced,
+.academy-list .zh-exam-overview .zh-record-fold,
+.academy-list .zh-exam-list .zh-record-fold { border-bottom: 0; }
+.academy-list .zh-exam-overview .zh-ov-panel.zh-ov-advanced { border: 1px solid #dfe7ee; }
+.zh-exam-overview .zh-ov-fold > summary,
+.zh-exam-overview .zh-ov-advanced > summary,
+.zh-exam-list .zh-record-fold > summary,
+.zh-exam-overview .zh-record-fold > summary { min-height: 0; }
+.academy-list .zh-exam-overview .zh-ov-panel details.zh-ov-fold > summary::after,
+.academy-list .zh-exam-overview details.zh-record-fold > summary::after,
+.academy-list .zh-exam-list details.zh-record-fold > summary::after {
+  content: ''; width: 6px; height: 6px; margin-right: 3px; flex: none;
+  border-right: 1.5px solid #6b7c90; border-bottom: 1.5px solid #6b7c90;
+  transform: rotate(45deg); transition: transform .15s;
+}
+.academy-list .zh-exam-overview .zh-ov-panel details.zh-ov-fold[open] > summary::after,
+.academy-list .zh-exam-overview details.zh-record-fold[open] > summary::after,
+.academy-list .zh-exam-list details.zh-record-fold[open] > summary::after { content: ''; transform: rotate(-135deg); }
+.academy-list .zh-exam-overview details.zh-ov-advanced > summary::after,
+.academy-list .zh-exam-overview details.zh-ov-advanced[open] > summary::after { content: none; }
+.zh-exam-overview .zh-ov-fold-body p,
+.zh-exam-overview .zh-ov-advanced-body p { padding-bottom: 0; }
+
+/* 平板/窄屏（<lg）：展开详情的试卷卡占满整行，避免右侧相邻卡片下方留出大片空白 */
+@media (max-width: 1023px) {
+  .zh-paper-entry[data-open="true"] { grid-column: 1 / -1; }
+}
+
+/* ===== 语文真题：展开与切换的过渡动效 ===== */
+@keyframes zh-detail-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes zh-soft-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes zh-cta-in { from { opacity: .45; transform: translateY(2px); } to { opacity: 1; transform: translateY(0); } }
+.zh-detail-swap { animation: zh-detail-in .26s cubic-bezier(.22, .8, .24, 1) both; }
+.zh-mode-badge-swap { animation: zh-soft-in .24s ease both; }
+.zh-cta-label { display: inline-block; animation: zh-cta-in .22s ease both; }
+.zh-paper-card { transition: border-color .24s ease, box-shadow .24s ease, transform .24s cubic-bezier(.22, .8, .24, 1), border-radius .24s ease; }
+@media (min-width: 1024px) {
+  .zh-paper-card:hover { transform: translateY(-1px); }
+  .zh-paper-card[data-selected="true"]:hover { transform: none; }
+}
+.zh-ov-mode { transition: border-color .26s ease, box-shadow .26s ease, background-color .26s ease, transform .26s cubic-bezier(.22, .8, .24, 1); }
+.zh-ov-mode:hover { transform: translateY(-1px); }
+.zh-ov-mode[data-active="true"]:hover { transform: none; }
+.zh-ov-mode-check { transition: opacity .22s ease; }
+.zh-ov-radio { transition: border-color .24s ease; }
+.zh-ov-radio::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #245476; transform: scale(0); transition: transform .26s cubic-bezier(.34, 1.56, .64, 1); }
+.zh-ov-mode[data-active="true"] .zh-ov-radio::after { transform: scale(1); }
+.zh-ov-fold summary::after,
+.zh-record-fold summary::after { transition: transform .24s cubic-bezier(.22, .8, .24, 1); }
+
+/* 平板/手机：卡片展开、收起带动高度与淡入过渡 */
+@media (max-width: 1023px) {
+  .zh-paper-entry[data-expanded="true"] { grid-column: 1 / -1; }
+  .zh-paper-inline {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    overflow: hidden;
+    padding: 0 15px;
+    border: 1px solid transparent;
+    border-top: 0;
+    border-radius: 0 0 16px 16px;
+    background: #fff;
+    box-shadow: none;
+    transition: grid-template-rows .3s cubic-bezier(.22, .8, .24, 1), opacity .2s ease, padding .3s cubic-bezier(.22, .8, .24, 1), border-color .2s ease, box-shadow .24s ease, visibility 0s linear .3s;
+  }
+  .zh-paper-entry[data-open="true"] .zh-paper-inline {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    padding: 12px 15px 15px;
+    border-color: #245476;
+    box-shadow: 0 0 0 3px rgba(36, 84, 118, .10);
+    transition: grid-template-rows .3s cubic-bezier(.22, .8, .24, 1), opacity .24s ease .04s, padding .3s cubic-bezier(.22, .8, .24, 1), border-color .2s ease, box-shadow .24s ease, visibility 0s linear 0s;
+  }
+  .zh-paper-inline-inner { min-height: 0; overflow: hidden; }
+}
+
+/* 说明与答题卡折叠：支持 ::details-content 的浏览器里让展开/收起带高度过渡 */
+@supports selector(::details-content) {
+  .zh-exam-overview details.zh-ov-fold,
+  .zh-exam-overview details.zh-ov-advanced,
+  .zh-exam-list details.zh-record-fold,
+  .zh-exam-overview details.zh-record-fold { interpolate-size: allow-keywords; }
+  .zh-exam-overview details.zh-ov-fold::details-content,
+  .zh-exam-overview details.zh-ov-advanced::details-content,
+  .zh-exam-list details.zh-record-fold::details-content,
+  .zh-exam-overview details.zh-record-fold::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size .28s cubic-bezier(.22, .8, .24, 1), content-visibility .28s allow-discrete;
+  }
+  .zh-exam-overview details.zh-ov-fold[open]::details-content,
+  .zh-exam-overview details.zh-ov-advanced[open]::details-content,
+  .zh-exam-list details.zh-record-fold[open]::details-content,
+  .zh-exam-overview details.zh-record-fold[open]::details-content { block-size: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zh-exam-list *, .zh-exam-overview * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

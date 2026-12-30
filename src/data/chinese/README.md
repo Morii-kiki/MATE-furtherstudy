@@ -11,7 +11,9 @@
 | `subjectiveQuestions.json` | 2012–2025 共 14 套主观题（阅读分析 41–52、实用文写作 53、文学写作 54；2014 为 36–50），由 `zhExamStore.ts` 合并进试卷并按 40 分阅读 / 70 分写作归一化，保证总分 150 |
 | `sources/2019-原卷及答案.md` | 2019 年原卷文字版（早期来源留档） |
 | `sources/2023-库课原卷.pdf`、`sources/2023-参考答案扫描件.pdf` | 2023 年原 `paper/2023.pdf`（缺 39/40 题干）与 `answer/2023.pdf`（2 页扫描件）的备份 |
-| `public/papers/chinese/paper/{2012..2025}.pdf` | 14 套原卷 PDF，全部为**无机构水印**文本型重排版；前端通过 `/papers/chinese/paper/{year}.pdf` 加载，`HEAD` 探测通过 |
+| `public/papers/chinese/paper/{2012..2023}.pdf` | 12 套原卷 PDF，均为**无机构水印**文本型重排版；前端通过 `/papers/chinese/paper/{year}.pdf` 加载，`HEAD` 探测通过 |
+| `public/papers/chinese/paper/2024-official.pdf`、`2025-official.pdf` | 2024、2025 原卷 PDF：2026-12-30 换为下载的官方试卷版式文件，并只保留试卷页（2024 共 10 页、2025 共 8 页，不含答案解析）；2025 第 8 页第 50 题处的「公众号博学乐仔」残留已从位图清除。题目数据中的 `paperUrl` 已指向这两个新文件名（旧 `2024.pdf`/`2025.pdf` 仅保留在 `public`，前端不再引用） |
+| `public/papers/chinese/paper/2024.pdf`、`2025.pdf` | 保留同上官方试卷版式文件（兼容旧路径；浏览器若锁定旧 `dist` 文件时不影响新路径加载） |
 | `public/papers/chinese/answer/{2012..2025}.pdf` | 14 套参考答案 PDF，全部无机构水印；2012/2013/2015–2019 答案卷由已核实结构化答案生成，卷首明确标注「未核实题目不编造答案」 |
 
 ## 字段约定

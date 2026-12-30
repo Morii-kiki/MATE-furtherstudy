@@ -404,3 +404,28 @@
 .ai-welcome[data-compact="true"] .ai-thread-footer { padding-block: 3px; }
 .ai-welcome[data-compact="true"] .ai-thread-footer .ai-start-box { padding-block: 3px; }
 .ai-welcome[data-compact="true"] .ai-thread-footer textarea { height: 42px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ai-welcome-main > .ai-scene,
+  .ai-welcome-main > .ai-thread {
+    animation: ai-view-enter .34s cubic-bezier(.16, 1, .3, 1) both;
+  }
+  .ai-welcome-main > .ai-thread .ai-thread-body {
+    animation: ai-thread-enter .4s cubic-bezier(.16, 1, .3, 1) .04s both;
+  }
+  .ai-welcome-main > .ai-thread .ai-thread-footer {
+    animation: ai-footer-enter .4s cubic-bezier(.16, 1, .3, 1) .08s both;
+  }
+  @keyframes ai-view-enter {
+    from { opacity: 0; transform: translateY(14px) scale(.985); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes ai-thread-enter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes ai-footer-enter {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+}

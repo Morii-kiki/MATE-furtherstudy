@@ -65,3 +65,62 @@
   background: linear-gradient(180deg, #fbfdfe, #f2f7fa);
   border: 1px solid #d6e5ec;
 }
+
+/* ===== 错题本：视图、模块、筛选与错题展开/切换的过渡 ===== */
+@keyframes zh-wb-soft-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.zh-wb-soft-swap { animation: zh-wb-soft-in .3s cubic-bezier(.22, .72, .29, 1) both; }
+.zh-wrongbook .zh-wb-views button {
+  border-radius: 8px;
+  transition: background-color .24s ease, color .24s ease, box-shadow .24s ease, transform .22s cubic-bezier(.22, .72, .29, 1);
+}
+.zh-wrongbook .zh-wb-views button:hover:not([data-active="true"]) { background-color: rgba(255, 255, 255, .5); color: #245476; }
+.zh-wrongbook .zh-wb-views button[data-active="true"] {
+  background: #245476;
+  color: #fff;
+  transform: translateY(-1px);
+}
+.zh-wrongbook aside.zh-wb-card button { transition: background-color .22s ease, color .22s ease, border-color .22s ease, transform .18s ease; }
+.zh-wrongbook aside.zh-wb-card button:not(:disabled):hover { filter: brightness(.97); }
+.zh-wrongbook .zh-wb-cat-card { transition: transform .24s cubic-bezier(.22, .8, .24, 1), box-shadow .24s ease, border-color .24s ease; }
+
+.zh-wb-chevron { display: inline-block; transition: transform .28s cubic-bezier(.22, .72, .29, 1); }
+.zh-wb-row-toggle { transition: transform .28s cubic-bezier(.22, .72, .29, 1), background-color .2s ease, color .2s ease; }
+
+/* 今日复习模块展开/收起、错题条目展开/收起：高度 + 淡入淡出 */
+.zh-wb-expand,
+.zh-wb-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: grid-template-rows .32s cubic-bezier(.22, .72, .29, 1), opacity .24s ease, visibility 0s linear .32s;
+}
+.zh-wb-expand[data-open="true"],
+.zh-wb-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: grid-template-rows .32s cubic-bezier(.22, .72, .29, 1), opacity .26s ease .03s, visibility 0s linear 0s;
+}
+.zh-wb-expand-inner,
+.zh-wb-accordion-inner { min-height: 0; overflow: hidden; }
+
+:root[data-ui-motion-preference="reduced"] .zh-wb-soft-swap { animation: none; }
+@media (prefers-reduced-motion: reduce) { .zh-wb-soft-swap { animation: none; } }
+
+:root[data-ui-motion-preference="reduced"] .zh-wb-expand,
+:root[data-ui-motion-preference="reduced"] .zh-wb-accordion,
+:root[data-ui-motion-preference="reduced"] .zh-wb-chevron,
+:root[data-ui-motion-preference="reduced"] .zh-wb-row-toggle,
+:root[data-ui-motion-preference="reduced"] .zh-wb-views button,
+:root[data-ui-motion-preference="reduced"] aside.zh-wb-card button,
+:root[data-ui-motion-preference="reduced"] .zh-wb-cat-card { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .zh-wb-expand, .zh-wb-accordion, .zh-wb-chevron, .zh-wb-row-toggle,
+  .zh-wb-views button, aside.zh-wb-card button, .zh-wb-cat-card { transition: none !important; }
+}

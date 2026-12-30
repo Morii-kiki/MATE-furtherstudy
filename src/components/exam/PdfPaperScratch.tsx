@@ -22,7 +22,6 @@ type PdfPageProps = {
   dim: PageDim
   totalPages: number
   strokes: Stroke[]
-  visibleKey: string
   interactive: boolean
   layer: LayerKey
   color: string
@@ -30,7 +29,7 @@ type PdfPageProps = {
 }
 
 const PdfPageView = forwardRef<PdfPageHandle, PdfPageProps>(function PdfPageView({
-  pdfDoc, dim, totalPages, strokes, visibleKey, interactive, layer, color, onAddStroke,
+  pdfDoc, dim, totalPages, strokes, interactive, layer, color, onAddStroke,
 }, ref) {
   const pdfRef = useRef<HTMLCanvasElement>(null)
   const inkRef = useRef<HTMLCanvasElement>(null)
@@ -71,7 +70,6 @@ const PdfPageView = forwardRef<PdfPageHandle, PdfPageProps>(function PdfPageView
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     for (const stroke of strokes) {
       if (stroke.page !== dim.pageNumber) continue
-      if (!visibleKey.split(',').includes(String(stroke.layer))) continue
       const points = stroke.points
       if (!points.length) continue
       ctx.strokeStyle = stroke.color
@@ -90,7 +88,7 @@ const PdfPageView = forwardRef<PdfPageHandle, PdfPageProps>(function PdfPageView
       for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0] * canvas.width, points[i][1] * canvas.height)
       ctx.stroke()
     }
-  }, [strokes, visibleKey, dim.pageNumber, dim.width])
+  }, [strokes, dim.pageNumber, dim.width])
 
   useImperativeHandle(ref, () => ({
     toDataURL: () => {
@@ -221,7 +219,6 @@ export default function PdfPaperScratch({
   title,
   subtitle,
   questionNumbers,
-  currentQuestion,
   focusRequest,
   readOnly = false,
   reviewQuestion = null,
@@ -242,8 +239,6 @@ export default function PdfPaperScratch({
   const [error, setError] = useState('')
   const [strokes, setStrokes] = useState<Stroke[]>([])
   const [strokesLoaded, setStrokesLoaded] = useState(false)
-  const [layer, setLayer] = useState<LayerKey>(readOnly ? (reviewQuestion ?? 'all') : (currentQuestion ?? 1))
-  const [layerMode, setLayerMode] = useState<'all' | 'question'>('question')
   const [color, setColor] = useState(PEN_COLORS[0].value)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [currentPage, setCurrentPage] = useState(1)
@@ -311,7 +306,7 @@ export default function PdfPaperScratch({
             const parsed = JSON.parse(record.text || '[]')
             if (Array.isArray(parsed)) {
               for (const item of parsed) {
-                if (item && typeof item.page === 'number' && Array.isArray(item.points)) list.push(item as Stroke)
+                if (item && typeof item.page === 'number' && Array.isArray(item.points)) list.push({ ...item, layer: 'all' } as Stroke)
               }
             }
           } catch { /* 跳过损坏记录 */ }
@@ -324,16 +319,6 @@ export default function PdfPaperScratch({
     return () => { cancelled = true }
   }, [attemptId])
 
-  // 切换题目时，本题草稿层跟随当前题；整卷层保持不动
-  useEffect(() => {
-    if (readOnly) return
-    if (layerMode === 'question' && typeof currentQuestion === 'number') setLayer(currentQuestion)
-  }, [currentQuestion, layerMode, readOnly])
-
-  useEffect(() => {
-    if (readOnly) setLayer(reviewQuestion ?? 'all')
-  }, [readOnly, reviewQuestion])
-
   const scrollToPage = (page: number) => {
     const container = scrollRef.current
     const el = pageRefs.current[page]
@@ -342,73 +327,62 @@ export default function PdfPaperScratch({
     container.scrollTo({ top, behavior: 'smooth' })
   }
 
-  // 点题目右上角“草稿 / 思路”时，切到本题草稿层并滚到对应原卷页
+  // 点题目右上角「原卷草稿」时，滚到本题所在原卷页；若刚从原生 PDF 切过来，等页码映射就绪后再定位
   useEffect(() => {
-    if (readOnly || !focusRequest || !focusRequest.signal) return
+    if (readOnly || !focusRequest || !focusRequest.signal || !dims.length) return
     if (handledSignal.current === focusRequest.signal) return
     handledSignal.current = focusRequest.signal
-    setLayerMode('question')
-    setLayer(focusRequest.questionNo)
     const page = pageMap[focusRequest.questionNo] ?? 1
     requestAnimationFrame(() => requestAnimationFrame(() => scrollToPage(page)))
-  }, [focusRequest, pageMap, readOnly])
+  }, [focusRequest, pageMap, dims.length, readOnly])
 
-  const persistLayer = (layerKey: LayerKey, allStrokes: Stroke[]) => {
-    const list = allStrokes.filter(stroke => stroke.layer === layerKey)
-    const questionNo = layerKey === 'all' ? 0 : layerKey
-    const id = `${attemptId}:${questionNo}:pdf-scratch`
-    const key = String(layerKey)
+  // 原卷草稿统一为整卷一份：切换题号不隐藏已有草稿，保存时顺带合并旧的分题草稿记录
+  const persistAll = (allStrokes: Stroke[]) => {
+    const id = `${attemptId}:0:pdf-scratch`
     setSaveState('saving')
     const run = async () => {
       try {
-        if (list.length) {
+        if (allStrokes.length) {
           await db.examAssets.put({
-            id, attemptId, questionNo, role: 'pdf-scratch', dataUrl: '', mime: 'application/json',
-            updatedAt: Date.now(), text: JSON.stringify(list),
+            id, attemptId, questionNo: 0, role: 'pdf-scratch', dataUrl: '', mime: 'application/json',
+            updatedAt: Date.now(), text: JSON.stringify(allStrokes),
           })
         } else {
           await db.examAssets.delete(id)
         }
+        await db.examAssets.where('attemptId').equals(attemptId)
+          .filter(asset => asset.role === 'pdf-scratch' && asset.id !== id)
+          .delete()
         setSaveState('saved')
       } catch {
         setSaveState('error')
       }
     }
-    const prev = saveChains.current[key] ?? Promise.resolve()
-    saveChains.current[key] = prev.then(run, run)
-    return saveChains.current[key]
+    const prev = saveChains.current.all ?? Promise.resolve()
+    saveChains.current.all = prev.then(run, run)
+    return saveChains.current.all
   }
 
   const addStroke = (stroke: Stroke) => {
     setStrokes(prev => {
-      const next = [...prev, stroke]
-      void persistLayer(stroke.layer, next)
+      const next = [...prev, { ...stroke, layer: 'all' as const }]
+      void persistAll(next)
       return next
     })
   }
 
-  const layerStrokes = strokes.filter(stroke => stroke.layer === layer)
   const undo = () => {
-    if (readOnly || !layerStrokes.length) return
-    const last = layerStrokes[layerStrokes.length - 1]
-    const next = strokes.filter(stroke => stroke !== last)
+    if (readOnly || !strokes.length) return
+    const next = strokes.slice(0, -1)
     setStrokes(next)
-    void persistLayer(layer, next)
+    void persistAll(next)
   }
-  const clearLayer = () => {
-    if (readOnly || !layerStrokes.length) return
-    const scope = layer === 'all' ? '整卷' : `第 ${layer} 题`
-    if (!window.confirm(`清空${scope}的原卷草稿？`)) return
-    const next = strokes.filter(stroke => stroke.layer !== layer)
-    setStrokes(next)
-    void persistLayer(layer, next)
+  const clearScratch = () => {
+    if (readOnly || !strokes.length) return
+    if (!window.confirm('清空整份原卷草稿？')) return
+    setStrokes([])
+    void persistAll([])
   }
-
-  const visibleLayers: LayerKey[] = layer === 'all' ? ['all'] : ['all', layer]
-  const visibleKey = visibleLayers.map(String).join(',')
-  const questionLayers = Array.from(new Set(strokes.map(stroke => stroke.layer).filter((key): key is number => typeof key === 'number')))
-    .sort((a, b) => a - b)
-  if (typeof reviewQuestion === 'number' && !questionLayers.includes(reviewQuestion)) questionLayers.push(reviewQuestion)
 
   const printAnnotated = () => {
     const images = dims.map(dim => pageHandles.current[dim.pageNumber]?.toDataURL() || '').filter(Boolean)
@@ -430,56 +404,45 @@ export default function PdfPaperScratch({
     setCurrentPage(page)
   }
 
-  const switchAll = () => { setLayerMode('all'); setLayer('all') }
-  const switchQuestion = (questionNo: number) => {
-    setLayerMode('question')
-    setLayer(questionNo)
-    const page = pageMap[questionNo] ?? 1
+  useEffect(() => {
+    if (!readOnly) return
+    const page = typeof reviewQuestion === 'number' ? (pageMap[reviewQuestion] ?? 1) : 1
     requestAnimationFrame(() => requestAnimationFrame(() => scrollToPage(page)))
-  }
+  }, [readOnly, reviewQuestion, pageMap])
 
+  // [语文B区] 原卷草稿工具栏：外观按数学/英语的原卷栏收成单行白色工具条，
+  // 但语文B区的圈画、颜色、撤销、清空、翻页、打印原卷草稿、新窗口功能全部保留。
   return <div className="flex h-full min-h-0 flex-1 flex-col bg-slate-200/70">
-    <div className="border-b border-slate-200 bg-white px-2 py-1.5 text-[11px] text-slate-600">
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="mr-0.5 shrink-0 font-semibold text-[#245476]">原卷草稿</span>
-        {readOnly ? <>
-          <button type="button" aria-pressed={layer === 'all'} onClick={() => setLayer('all')}
-            className={`min-h-8 rounded-lg px-2 py-1 font-medium ${layer === 'all' ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white hover:border-blue-300'}`}>整卷</button>
-          {questionLayers.map(n => <button key={n} type="button" aria-pressed={layer === n} onClick={() => setLayer(n)}
-            className={`min-h-8 rounded-lg px-2 py-1 font-medium ${layer === n ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white hover:border-blue-300'}`}>第 {n} 题</button>)}
-        </> : <>
-          <button type="button" aria-pressed={layer === 'all'} onClick={switchAll}
-            className={`min-h-8 rounded-lg px-2 py-1 font-medium ${layer === 'all' ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white hover:border-blue-300'}`}>整卷草稿</button>
-          <button type="button" aria-pressed={layer !== 'all'} onClick={() => typeof currentQuestion === 'number' && switchQuestion(currentQuestion)}
-            className={`min-h-8 rounded-lg px-2 py-1 font-medium ${layer !== 'all' ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white hover:border-blue-300'}`}>本题草稿{typeof currentQuestion === 'number' ? ` · 第 ${currentQuestion} 题` : ''}</button>
-          <span className="mx-0.5 h-4 w-px bg-slate-200" />
-          {PEN_COLORS.map(item => <button key={item.value} type="button" aria-label={item.label} title={item.label} onClick={() => setColor(item.value)}
-            className={`h-5 w-5 rounded-full border-2 ${color === item.value ? 'border-blue-500 ring-2 ring-blue-100' : 'border-white shadow-[0_0_0_1px_#cbd5e1]'}`}
-            style={{ backgroundColor: item.value }} />)}
-          <button type="button" onClick={undo} disabled={!layerStrokes.length} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 disabled:opacity-40">撤销</button>
-          <button type="button" onClick={clearLayer} disabled={!layerStrokes.length} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 disabled:opacity-40">清空{layer === 'all' ? '整卷' : '本题'}</button>
-          {saveState !== 'idle' && <span className={`shrink-0 ${saveState === 'error' ? 'text-rose-600' : 'text-emerald-600'}`}>{saveState === 'saving' ? '保存中…' : saveState === 'error' ? '保存失败' : '已自动保存'}</span>}
-        </>}
-      </div>
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <div className="flex items-center gap-1.5">
+    <div className="mb-2 shrink-0 rounded-xl bg-white px-3 py-2 text-[11px] text-slate-600">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="shrink-0 font-semibold text-slate-500">原卷草稿</span>
+        {readOnly
+          ? <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] text-blue-700">{typeof reviewQuestion === 'number' ? `第 ${reviewQuestion} 题` : '整卷'} · 可查看与打印</span>
+          : <>
+            <div className="flex items-center gap-1">
+              {PEN_COLORS.map(item => <button key={item.value} type="button" aria-label={item.label} title={item.label} onClick={() => setColor(item.value)}
+                className={`h-5 w-5 rounded-full border-2 ${color === item.value ? 'border-blue-500 ring-2 ring-blue-100' : 'border-white shadow-[0_0_0_1px_#cbd5e1]'}`}
+                style={{ backgroundColor: item.value }} />)}
+            </div>
+            <button type="button" onClick={undo} disabled={!strokes.length} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 disabled:opacity-40">撤销</button>
+            <button type="button" onClick={clearScratch} disabled={!strokes.length} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 disabled:opacity-40">清空草稿</button>
+            {saveState !== 'idle' && <span className={`shrink-0 ${saveState === 'error' ? 'text-rose-600' : 'text-emerald-600'}`}>{saveState === 'saving' ? '保存中…' : saveState === 'error' ? '保存失败' : '已自动保存'}</span>}
+          </>}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => scrollToPage(Math.max(1, currentPage - 1))} disabled={currentPage <= 1} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 disabled:opacity-40">上一页</button>
-          <span className="tabular-nums">{dims.length ? `${currentPage}/${dims.length}` : '…'}</span>
+          <span className="tabular-nums text-slate-500">{dims.length ? `${currentPage}/${dims.length}` : '…'}</span>
           <button type="button" onClick={() => scrollToPage(Math.min(dims.length || 1, currentPage + 1))} disabled={!dims.length || currentPage >= dims.length} className="min-h-8 rounded-lg border border-slate-200 bg-white px-2 py-1 disabled:opacity-40">下一页</button>
-        </div>
-        <div className="flex items-center gap-1.5">
           <button type="button" onClick={printAnnotated} disabled={!dims.length} className="min-h-8 rounded-lg border border-[#b9d1dd] bg-white px-2 py-1 font-medium text-[#245476] disabled:opacity-40">打印原卷草稿</button>
           <a href={url} target="_blank" rel="noreferrer" className="px-1 font-medium text-blue-600">新窗口</a>
         </div>
       </div>
     </div>
-    {printMessage && <p role="status" className="border-b border-rose-100 bg-rose-50 px-3 py-1 text-[11px] text-rose-700">{printMessage}</p>}
-    <div ref={scrollRef} onScroll={onScroll} className="relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-2">
+    {printMessage && <p role="status" className="mb-2 shrink-0 rounded-lg border border-rose-100 bg-rose-50 px-3 py-1 text-[11px] text-rose-700">{printMessage}</p>}
+    <div ref={scrollRef} onScroll={onScroll} className="relative min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-slate-200/70 p-2">
       {error && <div className="mx-auto max-w-md rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs leading-6 text-rose-700">{error}</div>}
       {!error && !dims.length && <div role="status" className="flex h-full flex-col items-center justify-center gap-2 text-xs text-slate-500">
         <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />正在加载原卷…
       </div>}
-      {!readOnly && strokesLoaded && strokes.length === 0 && dims.length > 0 && <div className="pointer-events-none mx-auto w-fit rounded-full bg-slate-900/70 px-3 py-1 text-[11px] text-white">在原卷页面上直接手写或圈画，草稿会按题和整卷自动保存</div>}
       {dims.map(dim => <div key={dim.pageNumber} ref={el => { pageRefs.current[dim.pageNumber] = el }}>
         <PdfPageView
           ref={handle => { pageHandles.current[dim.pageNumber] = handle }}
@@ -487,9 +450,8 @@ export default function PdfPaperScratch({
           dim={dim}
           totalPages={dims.length}
           strokes={strokes}
-          visibleKey={visibleKey}
           interactive={!readOnly && strokesLoaded && Boolean(pdfDoc)}
-          layer={layer}
+          layer={'all'}
           color={color}
           onAddStroke={addStroke}
         />

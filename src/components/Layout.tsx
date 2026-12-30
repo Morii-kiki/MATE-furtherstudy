@@ -340,9 +340,9 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
           SECTIONS[current] && <nav aria-label="页面分区" className="academy-tabs">{SECTIONS[current].map(([id,label],idx)=>
             <Link key={id} to={current+(id?'#'+id:'')} aria-current={(loc.hash ? loc.hash==='#'+id : idx===0) ? 'location' : undefined}>{label}</Link>)}</nav>}
         <div className="academy-tools">
-          <Link aria-label="总错题本" title="总错题本" aria-current={current === '/wrongbook' ? 'page' : undefined} to="/wrongbook"><NavIcon name="notebook"/><span>错题本</span></Link>
-          <Link aria-label="成就" title="成就" aria-current={current === '/achievements' ? 'page' : undefined} to="/achievements"><NavIcon name="trophy"/></Link>
-          <Link aria-label="设置" title="设置" aria-current={current === '/settings' ? 'page' : undefined} to="/settings"><NavIcon name="settings"/></Link>
+          <Link aria-label="总错题本" title="总错题本" aria-current={loc.pathname === '/wrongbook' ? 'page' : undefined} to="/wrongbook"><NavIcon name="notebook"/><span>错题本</span></Link>
+          <Link aria-label="成就" title="成就" aria-current={loc.pathname === '/achievements' ? 'page' : undefined} to="/achievements"><NavIcon name="trophy"/></Link>
+          <Link aria-label="设置" title="设置" aria-current={loc.pathname === '/settings' ? 'page' : undefined} to="/settings"><NavIcon name="settings"/></Link>
           <i />
           {loggedIn ? <details ref={account} className="academy-profile">
             <summary aria-label="账号与存档">{(username || 'M').slice(0,1).toUpperCase()}</summary>

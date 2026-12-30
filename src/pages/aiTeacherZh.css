@@ -1,24 +1,47 @@
 /* AI 老师统一布局：左侧「新对话 + 历史记录」，主区 WorkBuddy 式问候与输入框 */
 .ai-welcome.ai-wb-scope {
+  --zh-ai-side-w: 264px;
   position: relative;
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-columns: var(--zh-ai-side-w) minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   padding: 0;
   background: #f6f9fa;
+  transition: grid-template-columns .3s cubic-bezier(.4, 0, .2, 1);
 }
 .ai-welcome.ai-wb-scope[data-side-collapsed="true"] { grid-template-columns: 48px minmax(0, 1fr); }
-.ai-welcome.ai-wb-scope .ai-welcome-main { min-width: 0; min-height: 0; height: 100%; }
+.ai-welcome.ai-wb-scope .ai-welcome-main {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: #f6f9fa;
+}
 .ai-welcome.ai-wb-scope[data-compact="true"] { padding: 0; }
 
 /* 左侧栏 */
 .zh-ai-side {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 1;
+  justify-self: start;
   display: flex;
+  width: var(--zh-ai-side-w);
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
+  overflow: hidden;
   border-right: 1px solid #e6ecf1;
   background: #f9fbfc;
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  transition: opacity .22s ease, transform .3s cubic-bezier(.4, 0, .2, 1), visibility 0s linear 0s;
 }
 .zh-qwen-side-head {
   display: flex;
@@ -79,17 +102,6 @@
   outline: none;
 }
 .zh-ai-side .zh-ai-search:focus { border-color: #245476; box-shadow: 0 0 0 2px #e3eef2; }
-.zh-qwen-restore-types {
-  margin: 0 12px 8px;
-  padding: 6px 10px;
-  border: 1px dashed #d8e3e8;
-  border-radius: 8px;
-  background: transparent;
-  color: #245476;
-  font-size: 12px;
-  font-weight: 600;
-  text-align: left;
-}
 .zh-qwen-fold {
   margin: 0 12px 8px;
   border: 1px solid #e6ecf1;
@@ -227,15 +239,42 @@
 .ai-wb-side-setting svg { width: 15px; height: 15px; }
 .ai-wb-side-setting:hover { background: #e3eef2; color: #245476; }
 
-/* 收起后的窄条 */
+/* 收起后的窄条：与侧栏同格叠放，靠透明度与位移交叉过渡 */
 .zh-ai-rail {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  z-index: 3;
+  justify-self: start;
   display: flex;
+  width: 48px;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   padding: 12px 0;
   border-right: 1px solid #e6ecf1;
   background: #f9fbfc;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-8px);
+  transition: opacity .16s ease, transform .3s cubic-bezier(.4, 0, .2, 1), visibility 0s linear .3s;
+}
+@media (min-width: 731px) {
+  .ai-welcome.ai-wb-scope[data-side-collapsed="true"] .zh-ai-side {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(-18px);
+    transition: opacity .16s ease, transform .3s cubic-bezier(.4, 0, .2, 1), visibility 0s linear .3s;
+  }
+  .ai-welcome.ai-wb-scope[data-side-collapsed="true"] .zh-ai-rail {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateX(0);
+    transition: opacity .2s ease .08s, transform .3s cubic-bezier(.4, 0, .2, 1), visibility 0s linear 0s;
+  }
 }
 .zh-ai-rail-btn {
   display: grid;
@@ -453,7 +492,7 @@
 .ai-wb-composer .ai-start-actions .zh-qwen-type-pill:hover { background: #e3eef2; color: #245476; }
 .zh-qwen-type-menu {
   position: absolute;
-  bottom: calc(100% + 40px);
+  bottom: calc(100% + 8px);
   left: 0;
   z-index: 30;
   width: 268px;
@@ -486,24 +525,6 @@
 .ai-wb-composer .ai-start-actions .zh-qwen-type-option:hover { background: #f1f5f8; color: #182c45; }
 .ai-wb-composer .ai-start-actions .zh-qwen-type-option.active { background: #e3eef2; color: #245476; }
 .zh-qwen-type-hint { flex: none; color: #506078; font-size: 10.5px; font-weight: 400; }
-.ai-wb-composer .ai-start-actions .zh-qwen-type-hide {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  z-index: 30;
-  display: block;
-  width: 268px;
-  height: 28px;
-  min-height: 28px;
-  border: 1px solid #d8e3e8;
-  border-radius: 8px;
-  background: #fff;
-  color: #506078;
-  font-size: 11.5px;
-  font-weight: 600;
-  box-shadow: 0 6px 18px rgba(24, 44, 69, .1);
-}
-.ai-wb-composer .ai-start-actions .zh-qwen-type-hide:hover { background: #e3eef2; color: #245476; }
 
 /* 对话流 */
 .ai-welcome.ai-wb-scope .ai-thread {
@@ -529,20 +550,25 @@
 .ai-welcome.ai-wb-scope .ai-thread-footer { padding-block: 8px 20px; }
 
 @media (max-width: 1040px) {
-  .ai-welcome.ai-wb-scope { grid-template-columns: 232px minmax(0, 1fr); }
+  .ai-welcome.ai-wb-scope { --zh-ai-side-w: 232px; }
   .ai-welcome.ai-wb-scope[data-side-collapsed="true"] { grid-template-columns: 48px minmax(0, 1fr); }
 }
 @media (max-width: 730px) {
   .ai-welcome.ai-wb-scope,
   .ai-welcome.ai-wb-scope[data-side-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
+  .ai-welcome.ai-wb-scope .ai-welcome-main { grid-column: 1; }
   .ai-welcome.ai-wb-scope .zh-ai-side {
     position: absolute;
     z-index: 60;
     inset: 0 auto 0 0;
+    justify-self: auto;
     width: min(280px, 82vw);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
     box-shadow: 8px 0 28px rgba(24, 44, 69, .14);
     transform: translateX(-100%);
-    transition: transform .2s ease;
+    transition: transform .24s cubic-bezier(.4, 0, .2, 1);
   }
   .ai-welcome.ai-wb-scope[data-mobile-side-open="true"] .zh-ai-side { transform: translateX(0); }
   .ai-welcome.ai-wb-scope .zh-ai-rail { display: none; }

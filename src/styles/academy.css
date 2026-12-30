@@ -56,6 +56,8 @@ body:has(.academy) { background: #fff; }
 .academy :is(.academy-tools>a:not(.academy-login),.academy-tabs a):is(:hover,[aria-current]) {color:var(--lake)}
 .academy-tools {margin-left:auto;gap:clamp(8px,1.32vw,28px);font-size:clamp(14px,1.12vw,21px)}
 .academy-tools>a {padding:4px;min-height:40px;gap:.56em}
+.academy-tools>a:not(.academy-login) { position:relative; }
+.academy-tools>a:not(.academy-login)[aria-current]::after { content:""; position:absolute; height:3px; border-radius:5px; left:0; right:0; bottom:-3px; background:var(--lake); animation:academy-tab .32s ease-out; }
 .academy-tools i {height:1.55em; width:1px; background:var(--line); margin:0 -.35em}
 .academy-tools>a.academy-login {background:var(--pine);padding:.42em 1.4em;color:white;font-weight:650;border-radius:.72em;}
 .academy-tools>a.academy-login:hover,.academy-action:hover {background:#173f5f;}
@@ -128,7 +130,7 @@ html[data-ui-motion=route] .academy .app-route-surface[data-motion-state=enterin
 html[data-ui-motion=route]:has(.academy)::view-transition-old(app-page) {animation: academy-leave 160ms ease-in-out both}
 @keyframes academy-enter { from { opacity:.16; transform:translateX(var(--academy-slide,60px)) scale(.925) } to {opacity:1; transform:none} }
 @keyframes academy-leave { to {opacity:0;transform:translateY(calc(-1.5 * var(--route-motion-offset,12px)))} }
-.academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-title h1 a[data-current]::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
+.academy[data-reduced=true] :is(.academy-highlight,.academy-tabs a,.academy-tabs a::after,.academy-tools>a:not(.academy-login)::after,.academy-title h1 a[data-current]::after,.academy-done,.academy-course,.academy-course svg) {transition:none;animation:none}
 @media(max-width:1280px){
  .academy-bar {gap:14px}.academy-tools{gap:9px}.academy-tabs{gap:6px}.academy-title h1 {font-size:24px}
  .academy-tools>a.academy-login{padding:.43em 1em}

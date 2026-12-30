@@ -23,11 +23,11 @@ export type ZhViewProps = {
   weekLabel: string
   stableQuestions: WrongQuestion[]
   todayReviewsCount: number
-  startSession: (questions: WrongQuestion[]) => void
+  startSession: (questions: WrongQuestion[], originModule?: ZhType | null) => void
   removeQuestion: (question: WrongQuestion) => void
   removeConfirmId: number | null
   /** 与其他学科共用同一套行内展开 */
-  renderQuestionRow: (question: WrongQuestion) => ReactNode
+  renderQuestionRow: (question: WrongQuestion, originModule?: ZhType | null) => ReactNode
   /** 从今日复习跳转到全部错题的指定模块 */
   onOpenModule?: (type: ZhType) => void
   initialModule?: ZhType | null
@@ -211,27 +211,35 @@ export function ZhTodayView({ questions, reviews, now, stableQuestions, todayRev
                     {hasDue ? <span className="rounded-full bg-[#eaf1f6] px-2 py-0.5 text-[11px] font-medium text-[#245476]">{dueQuestions.length} 题</span> : <span className="rounded-full bg-[#eef4f8] px-2 py-0.5 text-[11px] font-medium text-[#7b95a4]">到期 0</span>}
                     {cat.overdueCount > 0 && <span className="rounded-full bg-[#fbeef1] px-2 py-0.5 text-[11px] font-semibold text-[#a84f66]">逾期 {cat.overdueCount}</span>}
                     <span className="ml-auto hidden sm:block">{total ? <MasteryValue mastery={cat.mastery} pending={cat.pending} /> : <span className="text-xs text-[#9bb0bc]">暂无错题</span>}</span>
-                    <span className={clsx('text-xs text-[#7b95a4]', open && 'rotate-180')}>⌄</span>
+                    <span className={clsx('zh-wb-chevron text-xs text-[#7b95a4]', open && 'rotate-180')}>⌄</span>
                   </button>
                   {hasDue
                     ? <button type="button" onClick={() => startSession(dueQuestions)} className="shrink-0 rounded-lg border border-[#c1d8e3] bg-white px-3 py-1.5 text-xs font-semibold text-[#245476] transition hover:bg-[#eaf1f6]">复习这一类</button>
                     : <span className="shrink-0 rounded-lg border border-[#e3edf2] bg-[#f8fbfc] px-3 py-1.5 text-xs font-medium text-[#9bb0bc]">今日无到期</span>}
                 </div>
-                {open && (hasDue ? <div className="divide-y divide-[#edf3f6] border-t border-[#e6eff3] bg-[#f8fbfc]">
-                  {dueQuestions.map(q => {
-                    const active = selected?.id === q.id
-                    return <button type="button" key={q.id} onClick={() => setSelectedId(q.id)} className={clsx('flex w-full items-center gap-3 px-5 py-3 text-left transition', active ? 'bg-[#eaf1f6]' : 'hover:bg-[#f0f6f9]')}>
-                      <span className="min-w-0 flex-1"><span className="line-clamp-1 text-xs font-medium text-[#1c3b4d]">{q.question}</span><span className="mt-0.5 block text-[11px] text-[#7b95a4]">{sourceLabel(q)} · {q.nextReviewAt <= now - DAY ? '已逾期' : '今天到期'}</span></span>
-                      <MasteryMini question={q} compact />
-                    </button>
-                  })}
-                </div> : <p className="border-t border-[#e6eff3] bg-[#f8fbfc] px-5 py-4 text-xs leading-5 text-[#7b95a4]">{total ? `${cat.type} 今天没有到期错题，下一次复习在 ${nextDays} 天后（共 ${total} 题）` : `${cat.type} 暂无错题`}</p>)}
+                <div className="zh-wb-accordion" data-open={open} aria-hidden={!open}>
+                  <div className="zh-wb-accordion-inner">
+                    {hasDue ? <div className="divide-y divide-[#edf3f6] border-t border-[#e6eff3] bg-[#f8fbfc]">
+                      {dueQuestions.map(q => {
+                        const active = selected?.id === q.id
+                        return <button type="button" key={q.id} onClick={() => setSelectedId(q.id)} className={clsx('flex w-full items-center gap-3 px-5 py-3 text-left transition', active ? 'bg-[#eaf1f6]' : 'hover:bg-[#f0f6f9]')}>
+                          <span className="min-w-0 flex-1"><span className="line-clamp-1 text-xs font-medium text-[#1c3b4d]">{q.question}</span><span className="mt-0.5 block text-[11px] text-[#7b95a4]">{sourceLabel(q)} · {q.nextReviewAt <= now - DAY ? '已逾期' : '今天到期'}</span></span>
+                          <MasteryMini question={q} compact />
+                        </button>
+                      })}
+                    </div> : <p className="border-t border-[#e6eff3] bg-[#f8fbfc] px-5 py-4 text-xs leading-5 text-[#7b95a4]">{total ? `${cat.type} 今天没有到期错题，下一次复习在 ${nextDays} 天后（共 ${total} 题）` : `${cat.type} 暂无错题`}</p>}
+                  </div>
+                </div>
               </div>
             })}
           </div>
         </section>
       </div>
-      <div className="xl:sticky xl:top-6" data-testid="zh-today-detail"><QuestionDetailCard question={selected} reviews={reviews} onStart={q => startSession([q])} onRemove={removeQuestion} removeConfirmId={removeConfirmId} /></div>
+      <div className="xl:sticky xl:top-6" data-testid="zh-today-detail">
+        <div key={selected?.id ?? 'empty'} className="zh-wb-soft-swap">
+          <QuestionDetailCard question={selected} reviews={reviews} onStart={q => startSession([q])} onRemove={removeQuestion} removeConfirmId={removeConfirmId} />
+        </div>
+      </div>
     </div>
   </div>
 }
@@ -249,13 +257,16 @@ export function ZhLibraryView({ questions, now, startSession, renderQuestionRow,
   const random = questions.filter(q => wrongOriginOf(q) !== 'exam')
   const years = [...new Set(exam.map(q => q.sourceYear).filter((y): y is number => typeof y === 'number'))].sort((a, b) => b - a)
   const dates = [...new Set(random.map(q => format(new Date(q.createdAt), 'yyyy-MM-dd')))].sort().reverse()
-  const tabPool = tab === 'exam' ? exam : tab === 'random' ? random : questions
-  const typeOptions = ZH_TYPES.map(t => ({ type: t, count: tabPool.filter(q => zhQuestionTypeOf(q) === t).length }))
-  const filtered = questions.filter(q => {
-    if (tab === 'exam' && (wrongOriginOf(q) !== 'exam' || (year && q.sourceYear !== year))) return false
-    if (tab === 'random' && (wrongOriginOf(q) === 'exam' || (date && format(new Date(q.createdAt), 'yyyy-MM-dd') !== date))) return false
-    return !type || zhQuestionTypeOf(q) === type
+  // 年份与日期在「全部」tab 也生效；两者互斥，避免同时选中真题年份与随机练日期导致组合条件失真
+  const tabPool = questions.filter(q => {
+    if (tab === 'exam' && wrongOriginOf(q) !== 'exam') return false
+    if (tab === 'random' && wrongOriginOf(q) === 'exam') return false
+    if (tab !== 'random' && year && (wrongOriginOf(q) !== 'exam' || q.sourceYear !== year)) return false
+    if (tab !== 'exam' && date && (wrongOriginOf(q) === 'exam' || format(new Date(q.createdAt), 'yyyy-MM-dd') !== date)) return false
+    return true
   })
+  const typeOptions = ZH_TYPES.map(t => ({ type: t, count: tabPool.filter(q => zhQuestionTypeOf(q) === t).length }))
+  const filtered = type ? tabPool.filter(q => zhQuestionTypeOf(q) === type) : tabPool
   const allCats = zhCategoriesOf(questions, now)
   const filteredCats = zhCategoriesOf(filtered, now)
   const pendingCat = filteredCats.find(c => c.type === ZH_PENDING && c.questions.length > 0)
@@ -266,15 +277,15 @@ export function ZhLibraryView({ questions, now, startSession, renderQuestionRow,
 
   const filterPanel = <aside className="zh-wb-card rounded-2xl border border-[#d6e5ec] p-4 xl:sticky xl:top-6">
     <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#eaf1f6] p-1">
-      {([['all', '全部'], ['exam', '真题'], ['random', '随机']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { setTab(key); setYear(null); setDate(null); setType(null) }} className={clsx('rounded-lg py-2 text-xs font-semibold transition', tab === key ? 'bg-[#245476] text-white' : 'text-[#5d7c8e] hover:text-[#245476]')}>{label}</button>)}
+      {([['all', '全部'], ['exam', '真题'], ['random', '随机练']] as const).map(([key, label]) => <button type="button" key={key} onClick={() => { setTab(key); setYear(null); setDate(null); setType(null) }} className={clsx('rounded-lg py-2 text-xs font-semibold transition', tab === key ? 'bg-[#245476] text-white' : 'text-[#5d7c8e] hover:text-[#245476]')}>{label}</button>)}
     </div>
-    <p className="mt-3 text-xs font-semibold text-[#245476]">{tab === 'all' ? `全部共 ${questions.length} 题` : tab === 'exam' ? `真题共 ${exam.length} 题` : `随机共 ${random.length} 题`}</p>
+    <p className="mt-3 text-xs font-semibold text-[#245476]">{tab === 'all' ? `全部共 ${questions.length} 题` : tab === 'exam' ? `真题共 ${exam.length} 题` : `随机练共 ${random.length} 题`}</p>
     {/* 年份（真题/全部） */}
     {tab !== 'random' && <div className={clsx('mt-4', !(tab === 'all' && activeModule) && 'border-t border-[#e3edf2] pt-4')}>
       <h3 className="text-[11px] font-semibold text-[#7b95a4]">年份</h3>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" onClick={() => setYear(null)} className={clsx('rounded-lg px-2.5 py-1 text-[11px] font-medium', year === null ? 'bg-[#245476] text-white' : 'bg-[#eef4f8] text-[#466476]')}>全部</button>
-        {years.map(y => <button type="button" key={y} onClick={() => setYear(y === year ? null : y)} className={clsx('rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums', year === y ? 'bg-[#245476] text-white' : 'bg-[#eef4f8] text-[#466476]')}>{y} <span className="opacity-65">{exam.filter(q => q.sourceYear === y).length}</span></button>)}
+        {years.map(y => <button type="button" key={y} onClick={() => { setYear(y === year ? null : y); setDate(null) }} className={clsx('rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums', year === y ? 'bg-[#245476] text-white' : 'bg-[#eef4f8] text-[#466476]')}>{y} <span className="opacity-65">{exam.filter(q => q.sourceYear === y).length}</span></button>)}
       </div>
     </div>}
     {/* 题型筛选只在网格态显示，模块态由左侧快捷跳转代替以避免点出空列表 */}
@@ -289,15 +300,15 @@ export function ZhLibraryView({ questions, now, startSession, renderQuestionRow,
       <h3 className="text-[11px] font-semibold text-[#7b95a4]">日期</h3>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" onClick={() => setDate(null)} className={clsx('rounded-lg px-2.5 py-1 text-[11px] font-medium', date === null ? 'bg-[#245476] text-white' : 'bg-[#eef4f8] text-[#466476]')}>全部</button>
-        {dates.map(d => <button type="button" key={d} onClick={() => setDate(d === date ? null : d)} className={clsx('rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums', date === d ? 'bg-[#245476] text-white' : 'bg-[#eef4f8] text-[#466476]')}>{d.slice(5)} <span className="opacity-65">{random.filter(q => format(new Date(q.createdAt), 'yyyy-MM-dd') === d).length}</span></button>)}
+        {dates.map(d => <button type="button" key={d} onClick={() => { setDate(d === date ? null : d); setYear(null) }} className={clsx('rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums', date === d ? 'bg-[#245476] text-white' : 'bg-[#eef4f8] text-[#466476]')}>{d.slice(5)} <span className="opacity-65">{random.filter(q => format(new Date(q.createdAt), 'yyyy-MM-dd') === d).length}</span></button>)}
       </div>
     </div>}
   </aside>
 
   if (!activeModule || !currentCat) return <div key="zh-lib-grid" className="zh-wb-swap grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_270px]">
-    <div className="space-y-3">
+    <div key={`${tab}-${year ?? 'all'}-${type ?? 'all'}-${date ?? 'all'}`} className="zh-wb-soft-swap space-y-3">
       <div className="flex items-baseline justify-between px-1">
-        <h2 className="text-sm font-semibold text-[#1c3b4d]">按题型模块</h2>
+        <h2 className="text-sm font-semibold text-[#1c3b4d]">题型模块</h2>
         <span className="text-xs tabular-nums text-[#7b95a4]">{filtered.length === questions.length ? `共 ${questions.length} 题` : `当前筛选 ${filtered.length} / 全部 ${questions.length} 题`}</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="zh-module-grid">
@@ -317,7 +328,7 @@ export function ZhLibraryView({ questions, now, startSession, renderQuestionRow,
             </div>
             {noMatch ? <span className="shrink-0 whitespace-nowrap rounded-md bg-[#edf3f7] px-2 py-0.5 text-[11px] font-medium text-[#6c899a]">无匹配题</span> : subjectiveEmpty ? <span className="shrink-0 whitespace-nowrap rounded-md bg-[#edf3f7] px-2 py-0.5 text-[11px] font-medium text-[#6c899a]">待 AI 判分</span> : empty ? <span className="shrink-0 whitespace-nowrap rounded-md bg-[#edf3f7] px-2 py-0.5 text-[11px] font-medium text-[#6c899a]">暂无错题</span> : cat.pending ? <span className="shrink-0 whitespace-nowrap rounded-md bg-[#edf3f7] px-2 py-0.5 text-[11px] font-medium text-[#6c899a]">待 AI 判分</span> : <strong className="shrink-0 text-lg tabular-nums text-[#245476]">{cat.mastery}%</strong>}
           </div>
-          <p className="mt-2 text-[11px] text-[#7b95a4]">{noMatch ? '当前筛选下暂无题目' : subjectiveEmpty ? '主观题待 AI 判分后计入' : `${cat.questions.length} 道错题 · 真题 ${cat.examCount} / 随机 ${cat.randomCount}`}</p>
+          <p className="mt-2 text-[11px] text-[#7b95a4]">{noMatch ? '当前筛选下暂无题目' : subjectiveEmpty ? '主观题待 AI 判分后计入' : `${cat.questions.length} 道错题 · 真题 ${cat.examCount} / 随机练 ${cat.randomCount}`}</p>
           <div className="mt-3 flex items-center gap-2">{noMatch ? <span className="text-[11px] text-[#7b95a4]">调整右侧筛选查看</span> : subjectiveEmpty ? <span className="text-[11px] text-[#7b95a4]">主观题判分后计入掌握度</span> : empty ? <span className="text-[11px] text-[#7b95a4]">暂无掌握度数据</span> : cat.pending ? <span className="text-[11px] text-[#7b95a4]">主观题判分后计入掌握度</span> : <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#e3edf2]"><div className="h-full rounded-full" style={{ width: `${cat.mastery ?? 0}%`, background: style.tone }} /></div>}</div>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
             {noMatch ? <span className="rounded-md bg-[#eaf1f6] px-2 py-0.5 text-[11px] font-medium text-[#466476]">筛选 0 题</span> : subjectiveEmpty ? <span className="rounded-md bg-[#eaf1f6] px-2 py-0.5 text-[11px] font-medium text-[#466476]">待 AI 判分</span> : empty ? <span className="rounded-md bg-[#eaf1f6] px-2 py-0.5 text-[11px] font-medium text-[#466476]">暂无错题</span> : <>
@@ -341,8 +352,8 @@ export function ZhLibraryView({ questions, now, startSession, renderQuestionRow,
     <nav className="zh-wb-card rounded-2xl border border-[#d6e5ec] p-4 xl:sticky xl:top-6">
       <button type="button" onClick={() => setActiveModule(null)} className="text-xs font-semibold text-[#245476] hover:underline">← 返回全部模块</button>
       <div className="mt-4 flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold text-white" style={{ background: style.tone }}>{style.glyph}</span><h2 className="text-sm font-semibold text-[#1c3b4d]">{currentCat.type}</h2></div>
-      <div className="mt-3 space-y-1 text-xs text-[#5d7c8e]"><p>{currentCat.questions.length} 题 · 真题 {currentCat.examCount} / 随机 {currentCat.randomCount}</p><p>{currentCat.pending || currentCat.mastery === null ? '待 AI 判分' : `掌握度 ${currentCat.mastery}%`}</p><p>{currentCat.pending ? `到期 ${currentCat.dueCount}` : `薄弱 ${currentCat.weakCount} · 到期 ${currentCat.dueCount}`}</p></div>
-      <button type="button" disabled={moduleQuestions.length === 0} onClick={() => startSession(moduleQuestions)} className="mt-4 w-full rounded-xl bg-[#245476] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#1b415a] disabled:cursor-not-allowed disabled:opacity-45">复习这一类</button>
+      <div className="mt-3 space-y-1 text-xs text-[#5d7c8e]"><p>{currentCat.questions.length} 题 · 真题 {currentCat.examCount} / 随机练 {currentCat.randomCount}</p><p>{currentCat.pending || currentCat.mastery === null ? '待 AI 判分' : `掌握度 ${currentCat.mastery}%`}</p><p>{currentCat.pending ? `到期 ${currentCat.dueCount}` : `薄弱 ${currentCat.weakCount} · 到期 ${currentCat.dueCount}`}</p></div>
+      <button type="button" disabled={moduleQuestions.length === 0} onClick={() => startSession(moduleQuestions, activeModule)} className="mt-4 w-full rounded-xl bg-[#245476] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#1b415a] disabled:cursor-not-allowed disabled:opacity-45">复习这一类</button>
       <h3 className="mt-5 border-t border-[#e3edf2] pt-4 text-[11px] font-semibold text-[#7b95a4]">模块快捷跳转</h3>
       <div className="mt-2 space-y-1">
         {[...ZH_TYPES, ...(filteredCats.find(item => item.type === ZH_PENDING && item.questions.length > 0) ? [ZH_PENDING] : [])].map(t => {
@@ -357,7 +368,7 @@ export function ZhLibraryView({ questions, now, startSession, renderQuestionRow,
     </nav>
     <section className="zh-wb-card flex min-h-[460px] flex-col overflow-hidden rounded-2xl border border-[#d6e5ec]">
       <div className="flex items-center justify-between border-b border-[#dce9ef] px-5 py-3.5"><h2 className="text-sm font-semibold text-[#1c3b4d]">{currentCat.type}</h2><span className="text-xs tabular-nums text-[#7b95a4]">{moduleQuestions.length} 题</span></div>
-      <div className="flex-1 divide-y divide-[#e6eff3]" data-testid="zh-module-questions">{moduleQuestions.length ? moduleQuestions.map(renderQuestionRow) : <p className="px-5 py-10 text-center text-xs text-[#7b95a4]">当前筛选下暂无题目</p>}</div>
+      <div key={`${tab}-${year ?? 'all'}-${date ?? 'all'}`} className="zh-wb-soft-swap flex-1 divide-y divide-[#e6eff3]" data-testid="zh-module-questions">{moduleQuestions.length ? moduleQuestions.map(question => renderQuestionRow(question, activeModule)) : <p className="px-5 py-10 text-center text-xs text-[#7b95a4]">当前筛选下暂无题目</p>}</div>
     </section>
     {filterPanel}
   </div>

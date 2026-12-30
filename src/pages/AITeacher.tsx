@@ -30,6 +30,8 @@ import {
 } from "./zhAiTeacher";
 import "./aiWelcome.css";
 import "./aiTeacherZh.css";
+import "./zhClassBoard.css";
+import ZhClassBoard from "./ZhClassBoard";
 
 const modes = {
   引导模式: "请用引导式教学，先给提示并提一个问题，暂不公布完整答案。",
@@ -310,6 +312,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
   const [serviceError, setServiceError] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mode, setMode] = useState<TeachingMode>("引导模式");
+  const [classTab, setClassTab] = useState<"chat" | "board">("chat");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const shortViewport = useAdaptiveViewport().height < 500;
   const [narrowViewport, setNarrowViewport] = useState(() => window.matchMedia("(max-width: 460px)").matches);
@@ -319,6 +322,9 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
   }, []);
+  useEffect(() => {
+    setClassTab("chat");
+  }, [activeId, showWelcome]);
   const fileRef = useRef<HTMLInputElement>(null);
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -339,7 +345,6 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
       ? zhMemory.current!.dialogType! : "free",
   );
   const [zhTypesOpen, setZhTypesOpen] = useState(false);
-  const [zhTypesHidden, setZhTypesHidden] = useState(() => Boolean(zhMemory.current?.typesHidden));
   const [zhUseAnswer, setZhUseAnswer] = useState(() => Boolean(zhMemory.current?.useAnswer));
   const [zhAnswerYear, setZhAnswerYear] = useState<number | null>(() => zhMemory.current?.answerYear ?? null);
   const appliedPrefillRef = useRef(prefill);
@@ -419,9 +424,9 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     if (!isChinese) return;
     saveZhAiMemory({
       activeId, text, channel, subject, dialogType: zhDialogType,
-      typesHidden: zhTypesHidden, useAnswer: zhUseAnswer, answerYear: zhAnswerYear,
+      useAnswer: zhUseAnswer, answerYear: zhAnswerYear,
     });
-  }, [isChinese, activeId, text, channel, subject, zhDialogType, zhTypesHidden, zhUseAnswer, zhAnswerYear]);
+  }, [isChinese, activeId, text, channel, subject, zhDialogType, zhUseAnswer, zhAnswerYear]);
   useEffect(() => {
     try { localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? "1" : "0"); } catch { /* storage unavailable */ }
   }, [sidebarCollapsed]);
@@ -746,27 +751,23 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     inputRef.current?.focus();
   };
 
-  const zhTypeControl = isChinese && !zhTypesHidden ? (
+  const zhTypeControl = isChinese ? (
     <div className="zh-qwen-type-wrap">
       <button type="button" data-testid="ai-types-toggle" aria-expanded={zhTypesOpen}
         className="zh-qwen-type-pill" onClick={() => setZhTypesOpen(value => !value)}>
         对话类型：{zhDialogTypeLabel(effectiveZhType)} <Glyph name="down" />
       </button>
-      {zhTypesOpen && <>
-        <div className="zh-qwen-type-menu" role="group" aria-label="选择对话类型">
-          {ZH_DIALOG_TYPES.map(type => (
-            <button key={type.key} type="button" aria-label={type.label} title={type.hint}
-              aria-pressed={effectiveZhType === type.key}
-              onClick={() => chooseZhDialogType(type.key)}
-              className={`zh-qwen-type-option ${effectiveZhType === type.key ? "active" : ""}`}>
-              <span>{type.label}</span>
-              <span aria-hidden="true" className="zh-qwen-type-hint">{type.hint}</span>
-            </button>
-          ))}
-        </div>
-        <button type="button" className="zh-qwen-type-hide" aria-label="隐藏对话类型" title="隐藏对话类型"
-          onClick={() => { setZhTypesHidden(true); setZhTypesOpen(false); }}>隐藏对话类型</button>
-      </>}
+      {zhTypesOpen && <div className="zh-qwen-type-menu" role="group" aria-label="选择对话类型">
+        {ZH_DIALOG_TYPES.map(type => (
+          <button key={type.key} type="button" aria-label={type.label} title={type.hint}
+            aria-pressed={effectiveZhType === type.key}
+            onClick={() => chooseZhDialogType(type.key)}
+            className={`zh-qwen-type-option ${effectiveZhType === type.key ? "active" : ""}`}>
+            <span>{type.label}</span>
+            <span aria-hidden="true" className="zh-qwen-type-hint">{type.hint}</span>
+          </button>
+        ))}
+      </div>}
     </div>
   ) : null;
 
@@ -954,14 +955,13 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     </div>
   );
 
-  const sidebar = sidebarCollapsed ? (
-    <div className="zh-ai-rail">
+  const sidebar = <>
+    <div className="zh-ai-rail" aria-hidden={!sidebarCollapsed}>
       <button type="button" className="zh-ai-rail-btn" aria-label="展开侧边栏" title="展开侧边栏" onClick={() => setSidebarCollapsed(false)}>»</button>
       <button type="button" className="zh-ai-rail-btn" aria-label="新建对话" title="新建对话" onClick={() => void create()}>＋</button>
       <button type="button" className="zh-ai-rail-btn" aria-label="辅导设置" title="辅导设置" onClick={() => setSettingsOpen(true)}>⚙</button>
     </div>
-  ) : (
-    <aside className="zh-ai-side" aria-label="新对话与历史记录">
+    <aside className="zh-ai-side" aria-label="新对话与历史记录" aria-hidden={sidebarCollapsed}>
       <div className="zh-qwen-side-head">
         <span className="zh-qwen-brand">{brand}</span>
         <button type="button" className="zh-qwen-icon" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setSidebarCollapsed(true)}>«</button>
@@ -973,10 +973,6 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         <input aria-label="搜索历史对话" value={sideSearch} onChange={(event) => setSideSearch(event.target.value)}
           placeholder="搜索历史对话…" className="zh-ai-search" />
       </div>
-      {isChinese && zhTypesHidden && (
-        <button type="button" className="zh-qwen-restore-types"
-          onClick={() => { setZhTypesHidden(false); setZhTypesOpen(true); }}>显示对话类型</button>
-      )}
       {isChinese && answerDrafts.length > 0 && <details className="zh-qwen-fold zh-qwen-answer">
         <summary>关联我的答卷</summary>
         <div className="zh-ai-answer-box">
@@ -1012,7 +1008,7 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         <span>对话保存在本机，登录后自动云同步</span>
       </div>
     </aside>
-  );
+  </>
 
   return (
     <div className="ai-welcome ai-wb-scope" data-compact={shortViewport}
@@ -1023,7 +1019,18 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         <button type="button" aria-label="关闭侧边栏" className="ai-wb-scrim" onClick={() => setMobileSideOpen(false)} />
       )}
       <div className="ai-welcome-main">
-        {showWelcome ? renderWelcome() : renderChat()}
+        {showWelcome ? renderWelcome() : isChinese ? (
+          <div className="zh-ai-classroom" data-class-tab={classTab}>
+            <div className="zh-class-tabs" role="tablist" aria-label="对话与随堂板书切换">
+              <button type="button" role="tab" aria-selected={classTab === "chat"} className={`zh-class-tab${classTab === "chat" ? " is-active" : ""}`} onClick={() => setClassTab("chat")}>对话</button>
+              <button type="button" role="tab" aria-selected={classTab === "board"} className={`zh-class-tab${classTab === "board" ? " is-active" : ""}`} onClick={() => setClassTab("board")}>随堂板书</button>
+            </div>
+            <div className="zh-class-panels">
+              {renderChat()}
+              <ZhClassBoard />
+            </div>
+          </div>
+        ) : renderChat()}
       </div>
       {settingsOpen && (
         <Dialog title="辅导设置" description="选择会话、学科和服务方式。" onClose={() => setSettingsOpen(false)}
@@ -1044,11 +1051,6 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
                 className="min-h-11 w-full rounded-lg border p-2 text-sm">
                 {ZH_DIALOG_TYPES.map(type => <option key={type.key} value={type.key}>{type.label} · {type.hint}</option>)}
               </select>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {zhTypesHidden
-                  ? <button type="button" className="zh-qwen-restore-types" onClick={() => { setZhTypesHidden(false); setZhTypesOpen(true); }}>显示对话类型</button>
-                  : <button type="button" aria-label="隐藏对话类型" title="隐藏对话类型" className="zh-qwen-restore-types" onClick={() => { setZhTypesHidden(true); setZhTypesOpen(false); }}>隐藏对话类型</button>}
-              </div>
             </section>}
             <section className={`rounded-xl border p-3 text-xs leading-6 ${statusTone}`}>
               <p className="font-semibold">{readinessLabel}</p>

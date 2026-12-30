@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { selectedCourse, courses, labels } from '../utils/courses'
 import { Link, useLocation } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -47,6 +47,7 @@ const saveGroupDimension = (value: GroupDimension) => {
 interface SessionResult {
   question: WrongQuestion
   rating: WrongReviewRating
+  answer?: string
   responseMatched?: boolean
   masteryBefore: number
   masteryAfter: number
@@ -154,6 +155,28 @@ const groupLabel = (question: WrongQuestion, dimension: GroupDimension, isZh = f
 }
 const dimensionLabel = (dimension: GroupDimension) => GROUP_DIMENSIONS.find(item => item.value === dimension)?.label || '按来源'
 
+/** 错题展开/收起：先挂载再过渡到目标高度，收起结束后卸载；配合 zhWrongBook.css 里的网格行过渡。 */
+function ZhExpand({ open, children }: { open: boolean; children: ReactNode }) {
+  const [keep, setKeep] = useState(open)
+  const [shown, setShown] = useState(open)
+  useEffect(() => {
+    let timer: number | undefined
+    let raf = 0
+    if (open) {
+      setKeep(true)
+      raf = requestAnimationFrame(() => setShown(true))
+    } else {
+      setShown(false)
+      timer = window.setTimeout(() => setKeep(false), 320)
+    }
+    return () => { cancelAnimationFrame(raf); if (timer) window.clearTimeout(timer) }
+  }, [open])
+  if (!keep) return null
+  return <div className="zh-wb-expand" data-open={shown}>
+    <div className="zh-wb-expand-inner">{children}</div>
+  </div>
+}
+
 export default function WrongBook() {
   const [view, setView] = useState<View>('library')
   const [zhInitialModule, setZhInitialModule] = useState<ZhType | null>(null)
@@ -171,7 +194,7 @@ export default function WrongBook() {
   const [sessionIds, setSessionIds] = useState<number[] | null>(null)
   const [sessionIndex, setSessionIndex] = useState(0)
   const [sessionStartedAt, setSessionStartedAt] = useState(0)
-  const [sessionResults, setSessionResults] = useState<SessionResult[]>([])
+  const [sessionResults, setSessionResults] = useState<(SessionResult | null)[]>([])
   const [summary, setSummary] = useState<SessionResult[] | null>(null)
   const [revealed, setRevealed] = useState(false)
   const [response, setResponse] = useState('')
@@ -249,6 +272,7 @@ export default function WrongBook() {
   useEffect(()=>{setSessionIds(null); setSummary(null);setQuery('');setLibraryFilter('all');setExpandedId(null);setActiveGroup(null)},[chosen])
   const currentId = sessionIds?.[sessionIndex]
   const currentQuestion = wrongQuestions.find((question) => question.id === currentId)
+  const completedResults = useMemo(() => sessionResults.filter((result): result is SessionResult => Boolean(result)), [sessionResults])
 
   const libraryQuestions = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -288,13 +312,14 @@ export default function WrongBook() {
     setActiveGroup(null)
   }
 
-  const startSession = (questions: WrongQuestion[]) => {
+  const startSession = (questions: WrongQuestion[], originModule?: ZhType | null) => {
     const ids = questions.map((question) => question.id).filter((id): id is number => typeof id === 'number').slice(0, 20)
     if (!ids.length) return
     setSessionIds(ids)
     setSessionIndex(0)
     setSessionStartedAt(Date.now())
-    setSessionResults([])
+    setSessionResults(Array(ids.length).fill(null))
+    if (originModule !== undefined) setZhInitialModule(originModule)
     setSummary(null)
     setRevealed(false)
     setResponse('')
@@ -303,7 +328,7 @@ export default function WrongBook() {
     setSavingRating(null)
   }
 
-  const closeSession = async (results: SessionResult[]) => {
+  const closeSession = async (results: SessionResult[], options: { showSummary?: boolean } = {}) => {
     if (results.length > 0) {
       const elapsedMinutes = Math.max(1, Math.round((Date.now() - sessionStartedAt) / 60000))
       for (const subject of courses) {
@@ -318,9 +343,10 @@ export default function WrongBook() {
         })
       }
     }
-    setSummary(results)
+    setSummary(options.showSummary === false ? null : results)
     setSessionIds(null)
     setSessionIndex(0)
+    setSessionResults([])
     setRevealed(false)
     setResponse('')
     setSelectedOption('')
@@ -330,9 +356,19 @@ export default function WrongBook() {
   }
 
   const [reviewError, setReviewError] = useState('')
+  const jumpToQuestion = (index: number) => {
+    if (!sessionIds || index < 0 || index >= sessionIds.length || index === sessionIndex) return
+    setSessionIndex(index)
+    setRevealed(false)
+    setResponse('')
+    setSelectedOption('')
+    setReviewError('')
+    setLastFeedback(null)
+  }
+
   const match = currentQuestion && reviewMatch(currentQuestion, selectedOption)
   const rateQuestion = async (requested: WrongReviewRating) => {
-    if (!currentQuestion?.id || saving || !sessionIds || !revealed) return
+    if (!currentQuestion?.id || saving || !sessionIds || !revealed || sessionResults[sessionIndex]) return
     const rating = reviewRating(match, requested)
     setReviewError('')
     setSaving(true)
@@ -377,15 +413,20 @@ export default function WrongBook() {
       if (reviewTotal >= 10) await unlockAchievement('wrong_review_10')
       if (reviewTotal >= 50) await unlockAchievement('wrong_review_50')
 
-      const nextResults = [...sessionResults, { question: currentQuestion, rating, responseMatched, ...schedule }]
+      const nextResults = [...sessionResults]
+      nextResults[sessionIndex] = { question: currentQuestion, rating, answer: answerGiven, responseMatched, ...schedule }
       setSessionResults(nextResults)
       if (isZh) setLastFeedback(`已记录「${RATING_META[rating].label}」 · 掌握度 ${schedule.masteryBefore}% → ${schedule.masteryAfter}%，${schedule.intervalDays} 天后再复习`)
-      if (sessionIndex >= sessionIds.length - 1) await closeSession(nextResults)
+      const nextUnanswered = nextResults.findIndex((result, index) => index > sessionIndex && !result)
+      const firstUnanswered = nextResults.findIndex((result) => !result)
+      const nextIndex = nextUnanswered !== -1 ? nextUnanswered : firstUnanswered
+      if (nextIndex === -1) await closeSession(nextResults.filter((result): result is SessionResult => Boolean(result)))
       else {
-        setSessionIndex((index) => index + 1)
+        setSessionIndex(nextIndex)
         setRevealed(false)
         setResponse('')
         setSelectedOption('')
+        setReviewError('')
       }
       syncQuiet()
     } catch {
@@ -409,36 +450,40 @@ export default function WrongBook() {
   }
 
   if (sessionIds && currentQuestion) {
-    const progress = Math.round((sessionResults.length / sessionIds.length) * 100)
-    const selectedAnswer = selectedOption || response.trim()
-    const exitSession = () => sessionResults.length ? closeSession(sessionResults) : setSessionIds(null)
+    const currentResult = sessionResults[sessionIndex] ?? null
+    const showRevealed = revealed || Boolean(currentResult)
+    const progress = Math.round((completedResults.length / sessionIds.length) * 100)
+    const selectedAnswer = selectedOption || response.trim() || currentResult?.answer || ''
+    const returnLabel = view === 'today' ? '返回今日复习' : view === 'library' ? (zhInitialModule ? `返回${zhInitialModule}` : '返回全部错题') : view === 'insights' ? '返回效果分析' : '返回错题报告'
+    const leaveSession = () => { void closeSession(completedResults, { showSummary: false }) }
     const sessionQuestions = sessionIds.map((id) => wrongQuestions.find((question) => question.id === id)).filter((question): question is WrongQuestion => Boolean(question))
     return (
       <Page width="wide" className={isZh ? 'zh-wrongbook space-y-5' : 'space-y-5'}>
         <header className={clsx('rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-[var(--shadow-card)] md:px-6', isZh && 'zh-wb-card')}>
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              {isZh && <button type="button" onClick={exitSession} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#b9d1dd] bg-[#f4f9fb] px-3.5 text-sm font-semibold text-[#245476] shadow-[0_1px_4px_rgba(36,84,118,.08)] transition hover:border-[#8fb4c6] hover:bg-[#e6f1f6]"><span aria-hidden="true" className="text-base leading-none">←</span>{sessionResults.length ? '结束本轮' : '返回今日复习'}</button>}
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-sm font-bold text-white">R</span>
-              <div><h1 className="font-semibold text-slate-950">{isZh ? '今日查漏复习' : '查漏复习'}</h1><p className="mt-0.5 text-xs text-slate-400">第 {sessionIndex + 1} 题，共 {sessionIds.length} 题{isZh ? ` · 已完成 ${sessionResults.length} 题` : ''}</p></div>
+            <div className="flex min-w-0 items-center gap-3">
+              {isZh && <button type="button" onClick={leaveSession} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[#b9d1dd] bg-[#f4f9fb] px-3.5 text-sm font-semibold text-[#245476] shadow-[0_1px_4px_rgba(36,84,118,.08)] transition hover:border-[#8fb4c6] hover:bg-[#e6f1f6]"><span aria-hidden="true" className="text-base leading-none">←</span>{returnLabel}</button>}
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-sm font-bold text-white">R</span>
+              <div className="min-w-0"><h1 className="font-semibold text-slate-950">{isZh ? '今日查漏复习' : '查漏复习'}</h1><p className="mt-0.5 text-xs text-slate-400">第 {sessionIndex + 1} 题，共 {sessionIds.length} 题{isZh ? ` · 已完成 ${completedResults.length} 题` : ''}</p></div>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
               <span className="hidden text-xs text-slate-400 sm:block">先独立回忆，再查看答案</span>
+              {isZh && completedResults.length > 0 && <button type="button" onClick={() => { void closeSession(completedResults) }} className="min-h-9 rounded-lg border border-[#c1d8e3] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#eaf1f6]">查看本轮总结</button>}
               {!isZh && <Button
                 variant="quiet"
                 size="sm"
-                onClick={() => sessionResults.length ? closeSession(sessionResults) : setSessionIds(null)}
-              >{sessionResults.length ? '结束本轮' : '退出'}</Button>}
+                onClick={() => completedResults.length ? closeSession(completedResults) : setSessionIds(null)}
+              >{completedResults.length ? '结束本轮' : '退出'}</Button>}
             </div>
           </div>
           {isZh ? <>
             <div className="mt-4 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-[#e3edf2]"><div className="h-full rounded-full bg-[#245476] transition-[width] duration-500" style={{ width: `${progress}%` }} /></div><span className="w-9 text-right text-xs font-semibold tabular-nums text-[#245476]">{progress}%</span></div>
             <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="本轮题目进度">
               {sessionIds.map((id, index) => {
-                const done = index < sessionResults.length
+                const done = Boolean(sessionResults[index])
                 const active = index === sessionIndex
                 const result = sessionResults[index]
-                return <span key={id} title={done && result ? `第 ${index + 1} 题：${RATING_META[result.rating].label}` : `第 ${index + 1} 题${active ? '（当前）' : ''}`} className={clsx('flex h-6 min-w-6 items-center justify-center rounded-lg px-1.5 text-[11px] font-semibold tabular-nums', done ? 'bg-[#2b7367] text-white' : active ? 'ring-1 ring-inset ring-[#245476] bg-white text-[#245476]' : 'bg-[#eaf1f6] text-[#7b95a4]')}>{done ? '✓' : index + 1}</span>
+                return <button key={id} type="button" onClick={() => jumpToQuestion(index)} aria-label={`第 ${index + 1} 题${done ? '（已完成）' : ''}${active ? '（当前）' : ''}`} aria-current={active ? 'step' : undefined} title={done && result ? `第 ${index + 1} 题：${RATING_META[result.rating].label}` : `第 ${index + 1} 题${active ? '（当前）' : ''}`} className={clsx('flex h-6 min-w-6 items-center justify-center rounded-lg px-1.5 text-[11px] font-semibold tabular-nums transition-colors', done ? 'bg-[#2b7367] text-white hover:bg-[#235e55]' : active ? 'ring-1 ring-inset ring-[#245476] bg-white text-[#245476]' : 'bg-[#eaf1f6] text-[#7b95a4] hover:bg-[#dbe9f1] hover:text-[#245476]')}>{done ? '✓' : index + 1}</button>
               })}
             </div>
           </> : <div className="mt-4 flex items-center gap-3"><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-600 transition-[width]" style={{ width: `${progress}%` }} /></div><span className="w-9 text-right text-xs font-semibold tabular-nums text-slate-500">{progress}%</span></div>}
@@ -446,8 +491,8 @@ export default function WrongBook() {
 
         {isZh && lastFeedback && <div key={lastFeedback} role="status" className="zh-wb-swap flex items-center gap-2 rounded-xl border border-[#cfe4df] bg-[#f0f8f6] px-4 py-2.5 text-sm font-medium text-[#235e55]"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2b7367] text-[11px] font-bold text-white">✓</span>{lastFeedback}</div>}
 
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <main className={clsx('overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-card)]', isZh && 'zh-wb-card')}>
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
+          <main className={clsx('min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-[var(--shadow-card)]', isZh && 'zh-wb-card')}>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 md:px-8">
               <div className="flex items-center gap-2"><SubjectMark subject={currentQuestion.subject} />{currentQuestion.tag && <span className="text-xs text-slate-400">{currentQuestion.tag}</span>}{currentQuestion.sourceYear && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{currentQuestion.sourceYear} 真题 · {currentQuestion.sourceQuestionNo}</span>}</div>
               <div className="text-xs text-slate-400">历史错 {currentQuestion.wrongCount} 次 · 已复习 {currentQuestion.reviewCount} 次</div>
@@ -459,7 +504,7 @@ export default function WrongBook() {
               <h2 className="mt-3 whitespace-pre-line text-xl font-semibold leading-8 text-slate-950">{currentQuestion.question}</h2>
               {currentQuestion.questionImageUrl && <img src={currentQuestion.questionImageUrl} alt="原题图片" className="mt-4 w-full rounded-xl" />}
 
-              {!revealed ? (
+              {!showRevealed ? (
                 <div className="mt-7">
                   {currentQuestion.options?.length ? (
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -486,7 +531,10 @@ export default function WrongBook() {
                   {currentQuestion.analysis && <section className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5"><h3 className="text-xs font-semibold text-blue-700">关键解析</h3><p className="mt-2 whitespace-pre-line text-sm leading-7 text-slate-700">{currentQuestion.analysis}</p></section>}
                   {currentQuestion.answerImageUrl && <img src={currentQuestion.answerImageUrl} alt="参考答案图片" className="w-full rounded-xl" />}
                   {currentQuestion.lastWrongAnswer && <p className="text-xs text-slate-400">首次/上次练习错误答案：<span className="text-rose-500">{currentQuestion.lastWrongAnswer}</span></p>}
-                  <section>
+                  {currentResult ? <section className="rounded-2xl border border-[#cfe4df] bg-[#f0f8f6] px-4 py-3.5">
+                    <h3 className="text-sm font-semibold text-[#235e55]">本题已完成：{RATING_META[currentResult.rating].label}</h3>
+                    <p className="mt-1 text-xs leading-5 text-[#466476]">掌握度 {currentResult.masteryBefore}% → {currentResult.masteryAfter}%，{currentResult.intervalDays} 天后再复习。可用下方「上一题 / 下一题」继续查看。</p>
+                  </section> : <section>
                     <h3 className="mb-3 font-semibold text-slate-950" role="status">{match === false ? '选错了，明天再练一次' : match === true ? '回答正确，独立完成了吗？' : '对照参考答案自评 · 不计入客观正确率'}</h3>
                     {reviewError && <p role="alert" className="mb-2 text-sm text-rose-700">{reviewError}</p>}
                     <div className={match === false ? 'grid' : 'grid gap-3 sm:grid-cols-2 xl:grid-cols-4'}>
@@ -496,13 +544,18 @@ export default function WrongBook() {
                         return <button key={rating} type="button" disabled={saving} onClick={() => rateQuestion(rating)} className={clsx('rounded-xl border p-4 text-left transition disabled:opacity-50', meta.tone)}><span className="flex items-center gap-2"><i className={clsx('h-2 w-2 rounded-full', meta.dot)} /><strong className="text-sm">{match === false ? (savingRating === rating ? '正在记录…' : '记为答错，继续复习 →') : savingRating === rating ? '正在记录…' : meta.label}</strong></span><span className="mt-1 block text-[11px] opacity-75">{meta.desc}</span><span className="mt-3 block text-[11px] font-semibold">{schedule.intervalDays} 天后再复习</span></button>
                       })}
                     </div>
-                  </section>
+                  </section>}
                 </div>
               )}
             </div>
+            <div className="flex items-center justify-between gap-3 border-t border-[#e6eff3] bg-[#f8fbfc] px-6 py-3.5 md:px-10">
+              <button type="button" disabled={sessionIndex === 0} onClick={() => jumpToQuestion(sessionIndex - 1)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#c1d8e3] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#eaf1f6] disabled:cursor-not-allowed disabled:opacity-40">← 上一题</button>
+              <span className="text-xs tabular-nums text-[#7b95a4]">第 {sessionIndex + 1} / {sessionIds.length} 题</span>
+              <button type="button" disabled={sessionIndex >= sessionIds.length - 1} onClick={() => jumpToQuestion(sessionIndex + 1)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#c1d8e3] bg-white px-3 text-xs font-semibold text-[#245476] transition hover:bg-[#eaf1f6] disabled:cursor-not-allowed disabled:opacity-40">下一题 →</button>
+            </div>
           </main>
 
-          <aside className="space-y-4 lg:sticky lg:top-8">
+          <aside className="min-w-0 space-y-4 lg:sticky lg:top-8">
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[var(--shadow-card)]">
               <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-slate-900">当前掌握度</h2><strong className="text-xl tabular-nums text-slate-950">{getMasteryScore(currentQuestion)}%</strong></div>
               <div className="mt-4"><MasteryBar question={currentQuestion} /></div>
@@ -510,15 +563,17 @@ export default function WrongBook() {
             </section>
             <section className="rounded-2xl bg-slate-950 p-5 text-white shadow-[0_16px_32px_rgb(15_23_42/0.14)]"><p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-300">Review rule</p><h2 className="mt-2 font-semibold">真正掌握，不只是看懂</h2><p className="mt-2 text-xs leading-5 text-slate-400">选择题连续两次答对并自评会做，且掌握度达到 80%，才会标记为“稳定掌握”。答错会降低掌握度并缩短复习间隔。</p></section>
             {isZh && <section className="zh-wb-card rounded-2xl border border-[#d6e5ec] p-4">
-              <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-[#1c3b4d]">本轮题目</h2><span className="text-xs tabular-nums text-[#7b95a4]">已完成 {sessionResults.length} / {sessionIds.length}</span></div>
+              <div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-[#1c3b4d]">本轮题目</h2><span className="text-xs tabular-nums text-[#7b95a4]">已完成 {completedResults.length} / {sessionIds.length}</span></div>
               <ol className="mt-3 max-h-80 space-y-1 overflow-y-auto pr-1">
                 {sessionQuestions.map((question, index) => {
                   const doneResult = sessionResults[index]
-                  const active = index === sessionIndex && !doneResult
-                  return <li key={question.id} className={clsx('flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs', active ? 'bg-[#e6f1f6] font-semibold text-[#245476]' : 'text-[#5d7c8e]')}>
-                    <span className={clsx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold', doneResult ? 'bg-[#2b7367] text-white' : active ? 'bg-[#245476] text-white' : 'bg-[#eaf1f6] text-[#7b95a4]')}>{doneResult ? '✓' : index + 1}</span>
-                    <span className="min-w-0 flex-1 truncate">{question.question}</span>
-                    <span className={clsx('shrink-0 text-[11px]', doneResult ? 'font-semibold text-[#2b7367]' : '')}>{doneResult ? RATING_META[doneResult.rating].label : active ? '进行中' : `掌握 ${getMasteryScore(question)}%`}</span>
+                  const active = index === sessionIndex
+                  return <li key={question.id}>
+                    <button type="button" onClick={() => jumpToQuestion(index)} aria-current={active ? 'step' : undefined} className={clsx('flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition', active ? 'bg-[#e6f1f6] font-semibold text-[#245476]' : 'text-[#5d7c8e] hover:bg-[#f2f7fa]')}>
+                      <span className={clsx('flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[10px] font-bold', doneResult ? 'bg-[#2b7367] text-white' : active ? 'bg-[#245476] text-white' : 'bg-[#eaf1f6] text-[#7b95a4]')}>{doneResult ? '✓' : index + 1}</span>
+                      <span className="min-w-0 flex-1 truncate">{question.question}</span>
+                      <span className={clsx('shrink-0 text-[11px]', doneResult ? 'font-semibold text-[#2b7367]' : '')}>{doneResult ? RATING_META[doneResult.rating].label : active ? '进行中' : `掌握 ${getMasteryScore(question)}%`}</span>
+                    </button>
                   </li>
                 })}
               </ol>
@@ -574,7 +629,7 @@ export default function WrongBook() {
     {isZh && <div className="mt-4"><h4 className="mb-2 text-xs font-semibold text-[#245476]">最近复习记录</h4><ZhReviewHistory reviews={reviews} questionId={question.id} limit={3} /></div>}
   </div>
 
-  const renderQuestionRow = (question: WrongQuestion) => {
+  const renderQuestionRow = (question: WrongQuestion, originModule?: ZhType | null) => {
     const open = expandedId === question.id
     return <div key={question.id}>
       <div className="flex items-center gap-4 px-5 py-4 md:px-6">
@@ -591,10 +646,10 @@ export default function WrongBook() {
           </div>
         </button>
         <div className="hidden md:block">{isZh && isZhPendingQuestion(question) ? <span className="rounded-md bg-[#edf3f7] px-2 py-0.5 text-[11px] font-medium text-[#6c899a]">待 AI 判分</span> : <MasteryBar question={question} compact />}</div>
-        <Button onClick={() => startSession([question])} variant="secondary" size="sm">立即复习</Button>
-        <button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('h-8 w-8 rounded-lg text-slate-400 transition hover:bg-slate-100', open && 'rotate-180')}>⌄</button>
+        <Button onClick={() => startSession([question], originModule)} variant="secondary" size="sm">立即复习</Button>
+        <button onClick={() => setExpandedId(open ? null : question.id!)} className={clsx('zh-wb-row-toggle h-8 w-8 rounded-lg text-slate-400 hover:bg-slate-100', open && 'rotate-180')}>⌄</button>
       </div>
-      {open && renderExpanded(question)}
+      <ZhExpand open={open}>{renderExpanded(question)}</ZhExpand>
     </div>
   }
 
@@ -664,7 +719,7 @@ export default function WrongBook() {
         </div>
           {libraryQuestions.length ? (
             groupDimension === 'none' ? (
-              <div className="divide-y divide-slate-100">{libraryQuestions.map(renderQuestionRow)}</div>
+              <div className="divide-y divide-slate-100">{libraryQuestions.map(question => renderQuestionRow(question))}</div>
             ) : (
               <div data-testid="wrong-group-list">
                 {libraryGroups.map(group => {
@@ -680,7 +735,7 @@ export default function WrongBook() {
                       </button>
                       <Button onClick={() => startSession(group.questions)} variant="secondary" size="sm">复习这一类</Button>
                     </div>
-                    <div className="divide-y divide-slate-100">{group.questions.map(renderQuestionRow)}</div>
+                    <div className="divide-y divide-slate-100">{group.questions.map(question => renderQuestionRow(question))}</div>
                   </section>
                 })}
               </div>
