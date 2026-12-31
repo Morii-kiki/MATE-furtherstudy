@@ -1,4 +1,5 @@
 import { getToken, getUsername } from './sync'
+import { withShareCodePath } from './clientErrorReporter'
 import type { ExamQuestionSpec, MathResponse } from '../data/examResponses'
 import type { Subject } from '../db/types'
 
@@ -36,7 +37,7 @@ const request = async <T,>(path: string, init: RequestInit = {}, publicRead = fa
   const token = getToken(), user = getUsername()
   if (!publicRead && !token) throw new ExamApiError('请登录账号后使用服务器阅卷', 'EXAM_LOGIN_REQUIRED', 401)
   let response: Response
-  try { response = await fetch(path, { ...init, cache: 'no-store', signal: AbortSignal.timeout(30000), headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } }) }
+  try { response = await fetch(withShareCodePath(path), { ...init, cache: 'no-store', signal: AbortSignal.timeout(30000), headers: { ...(token ? { Authorization: `Bearer ${token}`, 'X-Mate-Token': token } : {}), ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers } }) }
   catch { throw new ExamApiError('服务器暂未确认保存，答案仍保留在本机；重连后重试', 'EXAM_NETWORK_ERROR', 0) }
   if (!publicRead && (token !== getToken() || user !== getUsername())) throw new ExamApiError('账号已切换，旧答卷请求已取消', 'EXAM_ACCOUNT_CHANGED', 409)
   const data = await response.json().catch(() => null)

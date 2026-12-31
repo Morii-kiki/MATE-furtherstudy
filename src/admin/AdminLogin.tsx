@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import type { AdminAuthStatus, AdminSession } from './adminApi'
 import { AdminApiError, loginAdmin } from './adminApi'
 import BrandLogo from '../components/BrandLogo'
+import { withShareCodePath } from '../utils/clientErrorReporter'
 
 export default function AdminLogin({ status, onLogin }: { status: AdminAuthStatus; onLogin: (session: AdminSession) => void }) {
   const [username, setUsername] = useState('')
@@ -53,7 +54,7 @@ export default function AdminLogin({ status, onLogin }: { status: AdminAuthStatu
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2.5 text-xs text-rose-700">{error}</p>}
             <button disabled={submitting || !username.trim() || !password || !status.configured || !status.transportAllowed} className="flex h-12 w-full items-center justify-center rounded-xl bg-blue-600 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45">{submitting ? '正在验证…' : '安全登录 →'}</button>
           </form>
-          <div className="mt-7 flex items-center justify-between border-t border-slate-100 pt-5 text-[11px] text-slate-400"><span>HttpOnly · SameSite=Strict</span><a href="/" className="font-medium text-slate-600 hover:text-blue-600">返回学习端</a></div>
+          <div className="mt-7 flex items-center justify-between border-t border-slate-100 pt-5 text-[11px] text-slate-400"><span>HttpOnly · SameSite=Strict</span><a href={withShareCodePath('/')} className="font-medium text-slate-600 hover:text-blue-600">返回学习端</a></div>
         </section>
       </div>
     </main>

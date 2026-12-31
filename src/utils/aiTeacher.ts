@@ -6,6 +6,7 @@ import { accountStorageKey } from '../db/account'
 export interface UserAiConfig { baseURL: string; model: string }
 export interface AiServiceStatus {
   ok: boolean
+  tutorRuntime?: 'deepseek-harness'
   officialAvailable: boolean
   officialProviders: number
   requiresLogin: boolean
@@ -137,7 +138,13 @@ export const testUserAiConnection = async (config: UserAiConfig, apiKey: string)
   return { latencyMs: Number(data.latencyMs) || 0 }
 }
 
-export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messages: AiMessage[], signal?: AbortSignal) {
+export type TutorReply = Pick<AiMessage, 'text' | 'references'>
+
+export async function previewCourse(subject: AiSubject, question: string, practice: boolean, signal: AbortSignal) {
+  return requestJson<TutorReply>('/api/ai/preview', { subject, question: question.slice(0, 240), practice }, signal, 5500)
+}
+
+export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messages: AiMessage[], signal?: AbortSignal): Promise<TutorReply> {
   let imageBudget = 3
   const history = messages.filter((message) => message.status === 'complete').slice(-20).reverse().map(message => {
     const images = message.images?.slice(0, imageBudget)
@@ -159,7 +166,7 @@ export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messa
           method: 'POST',
           signal: controller.signal,
           cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Mate-Token': token },
           body: JSON.stringify({ subject, messages: history.map((message) => ({ role: message.role, text: message.text, images: message.images })) }),
         }, { feature: 'ai-official-chat' })
       } catch {
@@ -168,7 +175,7 @@ export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messa
       }
       const data = await response.json()
       if (!response.ok || !data.ok) throw new Error(data.message || '官方 AI 暂时不可用')
-      return String(data.text || '')
+      return { text: String(data.text || ''), references: data.references }
     } finally {
       window.clearTimeout(timer)
       signal?.removeEventListener('abort', relayAbort)
@@ -178,7 +185,7 @@ export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messa
   const config = getUserAiConfig()
   const apiKey = getUserAiKey()
   if (!config.baseURL || !config.model || !apiKey) throw new Error('请先在设置中完整配置用户 API')
-  const data = await requestJson<{ text: string }>('/api/ai/user-chat', {
+  const data = await requestJson<TutorReply>('/api/ai/user-chat', {
     baseURL: config.baseURL,
     model: config.model,
     apiKey,
@@ -186,5 +193,5 @@ export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messa
     messages: history.map((message) => ({ role: message.role, text: message.text, images: message.images })),
   }, signal)
   if (!data.text) throw new Error('模型没有返回可显示的内容')
-  return String(data.text)
+  return { text: String(data.text), references: data.references }
 }

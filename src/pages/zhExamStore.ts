@@ -188,6 +188,13 @@ export function loadRecords(): ExamRecord[] {
 export function addRecord(record: ExamRecord) {
   writeJson(RECORDS_KEY, [record, ...loadRecords()].slice(0, 100))
 }
+export function updateRecordScore(year: number, submittedAt: number, score: number) {
+  const records = loadRecords()
+  const record = records.find(item => item.year === year && item.submittedAt === submittedAt)
+  if (!record || record.score === score) return
+  record.score = score
+  writeJson(RECORDS_KEY, records)
+}
 /** 仅统计本学科（大学语文）的未结束答卷，按开始时间倒序 */
 export function loadUnfinishedDrafts(): ExamDraft[] {
   return papers.map(paper => loadDraft(paper.year))

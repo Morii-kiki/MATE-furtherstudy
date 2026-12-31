@@ -14,6 +14,8 @@ import { Button, Dialog, SegmentedControl } from "../components/ui";
 import { compressImage } from "../utils/image";
 import {
   askAiTeacher,
+  previewCourse,
+  type TutorReply,
   fetchAiServiceStatus,
   getPreferredAiChannel,
   hasCompleteUserAiConfig,
@@ -582,10 +584,15 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
     const controller = new AbortController();
     requestRef.current = controller;
     try {
-      let response: string;
+      let response: TutorReply;
       if (simulated) {
-        await previewDelay(controller.signal);
-        response = previewReply(userMessage, mode, messages.some((item) => item.simulated));
+        const followUp = messages.some((item) => item.simulated);
+        const canPreview = status?.tutorRuntime === "deepseek-harness" && !images.length && userMessage.text;
+        const match = canPreview
+          ? await previewCourse(subject, userMessage.text, mode === "专项训练", controller.signal)
+          : null;
+        if (!canPreview) await previewDelay(controller.signal);
+        response = match?.text ? match : { text: previewReply(userMessage, mode, followUp) };
       } else {
         // Keep the mode instruction out of the saved question and demo turns out of real requests.
         const prompt = { ...userMessage, text: modes[mode] + "\n" + userMessage.text };
@@ -597,7 +604,8 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
         );
       }
       await db.aiMessages.update(assistant.id, {
-        text: response,
+        text: response.text,
+        references: response.references,
         status: "complete",
       });
     } catch (cause) {
@@ -860,8 +868,8 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
             <div key={message.id} className={message.role === "user" ? "ai-question" : "ai-reply"}>
               {message.role === "assistant" && <span className="ai-avatar"><Spark /></span>}
               <div className="ai-turn" data-status={message.status}>
-                {message.role === "assistant" && message.simulated && (
-                  <span className="ai-preview-label">模拟回复</span>
+                {message.role === "assistant" && message.simulated && message.status === "complete" && (
+                  <span className="ai-preview-label">{message.references?.length ? "课程示例 · 未调用模型" : "模拟回复"}</span>
                 )}
                 {message.images?.length ? (
                   <div className="ai-turn-images">
@@ -878,6 +886,12 @@ function TeacherPanel({ scope }: { scope: ReturnType<typeof selectedCourse> }) {
                 {message.status === "pending"
                   ? <span className="ai-typing" role="status" aria-label="正在回复"><i /><i /><i /></span>
                   : message.text}
+                {message.references?.map((source) => (
+                  <Link className="ai-lesson-link" key={source.lessonId} title={source.title}
+                    to={'/lessons/' + encodeURIComponent(source.lessonId)}>
+                    <Glyph name="book" />{source.topic}<span aria-hidden="true">→</span>
+                  </Link>
+                ))}
               </div>
             </div>
           ))}

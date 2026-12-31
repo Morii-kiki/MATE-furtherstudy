@@ -355,6 +355,18 @@
 }
 .ai-reply .ai-turn { padding-block: 3px; }
 .ai-turn[data-status="error"] { color: #9f3443; }
+.ai-lesson-link {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #126b78;
+}
+.ai-lesson-link svg { width: 16px; height: 16px; flex-shrink: 0; }
+.ai-lesson-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ai-preview-label {
   display: block;
   margin: 0 0 6px;

@@ -1,4 +1,5 @@
 import { assertAiProviderDestination, validateProviderUrl } from './aiProviderStore.mjs'
+import { runTutorTurn } from './tutorHarness.mjs'
 
 const MAX_API_KEY_LENGTH = 8192
 const MAX_MODEL_LENGTH = 120
@@ -112,58 +113,75 @@ const responseText = (data) => {
   return ''
 }
 
-export async function callUserAiGateway(body, {
+// All provider traffic remains behind the existing destination checks and response limit.
+export async function callTutorProvider(body, provider, {
   systemPrompt,
   test = false,
   timeoutMs = 60000,
   destinationGuard = assertAiProviderDestination,
   fetchImpl = fetch,
+  signal,
 } = {}) {
-  const provider = providerInput(body)
   const messages = test
     ? [{ role: 'user', content: 'Reply with exactly: MATE_OK' }]
     : normalizedMessages(body, String(systemPrompt || 'You are a helpful tutor.'))
-  const endpoint = `${provider.baseURL.replace(/\/+$/, '')}/chat/completions`
-  try { await destinationGuard(provider.baseURL) }
-  catch { throw new AiUserGatewayError(400, 'AI_DESTINATION_REJECTED', '接口地址解析到了不安全或不可用的网络目标') }
+  if (!test && messages.at(-1)?.role !== 'user') {
+    throw new AiUserGatewayError(400, 'AI_MESSAGES_INVALID', '对话应以学生提问结束')
+  }
 
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), Math.min(120000, Math.max(5000, Number(timeoutMs) || 60000)))
+  const endpoint = provider.baseURL.replace(/\/+$/, '') + '/chat/completions'
+  const deadline = AbortSignal.timeout(Math.min(120000, Math.max(5000, Number(timeoutMs) || 60000)))
+  const turnSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
   const startedAt = Date.now()
-  try {
-    let response
-    try {
-      response = await fetchImpl(endpoint, {
-        method: 'POST',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${provider.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: provider.model,
-          messages,
-          max_tokens: test ? 16 : 1600,
-        }),
-      })
-    } catch (error) {
-      if (error?.name === 'AbortError') throw new AiUserGatewayError(504, 'AI_UPSTREAM_TIMEOUT', 'AI 服务商响应超时，请稍后重试')
-      throw new AiUserGatewayError(502, 'AI_UPSTREAM_CONNECT_FAILED', '无法连接 AI 服务商，请检查接口地址或稍后重试')
-    }
 
+  const request = async (payload, requestSignal) => {
+    try { await destinationGuard(provider.baseURL) }
+    catch { throw new AiUserGatewayError(400, 'AI_DESTINATION_REJECTED', '接口地址解析到了不安全或不可用的网络目标') }
+    requestSignal.throwIfAborted()
+    const response = await fetchImpl(endpoint, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: requestSignal,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
+      body: JSON.stringify({
+        model: provider.model, ...payload,
+        max_tokens: test ? 16 : Number(provider.maxOutputTokens) || 1600,
+      }),
+    })
     if (response.status >= 300 && response.status < 400) {
       throw new AiUserGatewayError(400, 'AI_UPSTREAM_REDIRECTED', '接口地址发生重定向，请填写最终的 HTTPS Base URL')
     }
-    if (!response.ok) throw upstreamFailure(response.status)
-
+    if (!response.ok) {
+      // Retain plain chat for compatible providers which explicitly reject function calling.
+      if (payload.tools && !payload.tool_choice && [400, 422].includes(response.status)) {
+        const details = await readBoundedText(response)
+        if (/tool(s|_choice)?|function.?call/i.test(details) && /unsupported|not support|not allowed|unknown (parameter|field)|不支持/i.test(details)) {
+          return request({ messages: payload.messages }, requestSignal)
+        }
+      }
+      throw upstreamFailure(response.status)
+    }
     const raw = await readBoundedText(response)
     let data
     try { data = JSON.parse(raw) } catch { throw new AiUserGatewayError(502, 'AI_UPSTREAM_INVALID_JSON', '服务商返回了无法解析的数据') }
-    const text = responseText(data)
-    if (!text) throw new AiUserGatewayError(502, 'AI_UPSTREAM_EMPTY', '模型没有返回可显示的内容')
-    return { text, latencyMs: Date.now() - startedAt }
-  } finally {
-    clearTimeout(timer)
+    const message = data?.choices?.[0]?.message
+    const content = responseText(data)
+    if (!content && (test || !message?.tool_calls?.length)) throw new AiUserGatewayError(502, 'AI_UPSTREAM_EMPTY', '模型没有返回可显示的内容')
+    return { content, tool_calls: message?.tool_calls, reasoning_content: message?.reasoning_content }
   }
+
+  try {
+    const result = test
+      ? { text: (await request({ messages }, turnSignal)).content }
+      : await runTutorTurn({ messages, subject: body.subject, complete: request, signal: turnSignal })
+    return { ...result, latencyMs: Date.now() - startedAt }
+  } catch (error) {
+    if (error instanceof AiUserGatewayError) throw error
+    if (turnSignal.aborted || error?.name === 'AbortError') throw new AiUserGatewayError(504, 'AI_UPSTREAM_TIMEOUT', 'AI 服务商响应超时，请稍后重试')
+    throw new AiUserGatewayError(502, 'AI_UPSTREAM_CONNECT_FAILED', '无法完成辅导请求，请检查接口或稍后重试')
+  }
+}
+
+export async function callUserAiGateway(body, options) {
+  return callTutorProvider(body, providerInput(body), options)
 }

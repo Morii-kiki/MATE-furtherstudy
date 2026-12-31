@@ -9,6 +9,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url))
 export const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data')
 const USERS_FILE = path.join(DATA_DIR, 'users.json')
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json')
+const REVOKED_FILE = path.join(DATA_DIR, 'revoked-sessions.json')
+const REVOKED_USERS_FILE = path.join(DATA_DIR, 'revoked-users.json')
 const SAVES_DIR = path.join(DATA_DIR, 'saves')
 
 const atomicWrite = (file, data) => {
@@ -88,17 +90,50 @@ export const verifyUser = (username, password) => {
 }
 
 // ---------- 会话 ----------
-// 结构：{ [token]: { userId, createdAt, expiresAt } }
+// 结构：{ [tokenHash]: { userId, createdAt, expiresAt } }
 const SESSION_TTL = 30 * 24 * 3600 * 1000
 const hashSessionToken = (token) => crypto.createHash('sha256').update(token).digest('hex')
 const isHashedSessionKey = (key) => /^[a-f0-9]{64}$/.test(key)
+
+// 自包含签名令牌：签名密钥由共享用户记录派生，云端多实例或会话文件写入不一致时
+// 仍能稳定验证登录态；同时保留 sessions.json 的哈希记录，兼容审计与旧版令牌迁移。
+const sessionKeyFor = (userId) => {
+  const user = getUsers()[userId]
+  if (!user || typeof user.passwordHash !== 'string' || typeof user.salt !== 'string') return null
+  return crypto.createHmac('sha256', 'mate-session-v1').update(`${userId}:${user.salt}:${user.passwordHash}`).digest()
+}
+const signSessionPayload = (payload, userId) => {
+  const key = sessionKeyFor(userId)
+  if (!key) return null
+  return crypto.createHmac('sha256', key).update(payload).digest('base64url')
+}
+const encodeSession = (session) => {
+  const payload = Buffer.from(JSON.stringify(session)).toString('base64url')
+  const signature = signSessionPayload(payload, session.userId)
+  return signature ? `v1.${payload}.${signature}` : ''
+}
+const decodeSession = (token) => {
+  if (typeof token !== 'string' || !token.startsWith('v1.')) return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  let payload
+  try { payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) } catch { return null }
+  if (!payload || typeof payload.userId !== 'string' || !Number.isFinite(payload.expiresAt)) return null
+  const expected = signSessionPayload(parts[1], payload.userId)
+  if (!expected) return null
+  const a = Buffer.from(expected), b = Buffer.from(parts[2])
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
+  return payload
+}
 
 export const getSessions = () => readSessions(SESSIONS_FILE)
 
 export const createSession = (userId) => {
   const sessions = getSessions()
-  const token = crypto.randomBytes(24).toString('hex')
-  sessions[hashSessionToken(token)] = { userId, createdAt: Date.now(), expiresAt: Date.now() + SESSION_TTL }
+  const now = Date.now()
+  const expiresAt = now + SESSION_TTL
+  const token = encodeSession({ userId, createdAt: now, expiresAt })
+  sessions[hashSessionToken(token)] = { userId, createdAt: now, expiresAt }
   saveSessions(sessions)
   return token
 }
@@ -120,6 +155,17 @@ export const saveSessions = (sessions) => {
 
 export const getSessionUser = (token) => {
   if (typeof token !== 'string' || !token) return null
+  const signed = decodeSession(token)
+  if (signed) {
+    if (signed.expiresAt < Date.now()) return null
+    const revoked = readJson(REVOKED_FILE, {})
+    if (revoked[hashSessionToken(token)]) return null
+    const revokedUsers = readJson(REVOKED_USERS_FILE, {})
+    if (Number.isFinite(revokedUsers[signed.userId]) && signed.createdAt <= revokedUsers[signed.userId]) return null
+    const user = getUsers()[signed.userId]
+    if (!user || (user.status || 'active') !== 'active') return null
+    return signed.userId
+  }
   const sessions = getSessions()
   const s = sessions[hashSessionToken(token)] || sessions[token]
   if (!s || s.expiresAt < Date.now()) return null
@@ -130,8 +176,12 @@ export const getSessionUser = (token) => {
 
 export const deleteSession = (token) => {
   if (typeof token !== 'string' || !token) return
+  const key = hashSessionToken(token)
+  const revoked = readJson(REVOKED_FILE, {})
+  revoked[key] = Date.now()
+  atomicWrite(REVOKED_FILE, revoked)
   const sessions = getSessions()
-  delete sessions[hashSessionToken(token)]
+  delete sessions[key]
   delete sessions[token]
   saveSessions(sessions)
 }
@@ -216,6 +266,10 @@ export const setUserStatus = (username, status) => {
 export const revokeUserSessions = (username) => {
   const users = getUsers()
   if (!users[username]) return { ok: false, error: '用户不存在', revoked: 0 }
+  const now = Date.now()
+  const revokedUsers = readJson(REVOKED_USERS_FILE, {})
+  revokedUsers[username] = Math.max(Number(revokedUsers[username]) || 0, now)
+  atomicWrite(REVOKED_USERS_FILE, revokedUsers)
   const sessions = getSessions()
   let revoked = 0
   for (const [token, session] of Object.entries(sessions)) {

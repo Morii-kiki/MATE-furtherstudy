@@ -3,7 +3,7 @@ import { db } from '../db/db'
 import { cacheOwner } from '../db/account'
 import { DATA_TABLES, canonical, normalizeSnapshot, type SnapshotData } from '../db/snapshot'
 import { initXp, useAppStore } from '../store/appStore'
-import { monitoredFetch } from './clientErrorReporter'
+import { monitoredFetch, withShareCodePath } from './clientErrorReporter'
 
 export const AUTH_CHANGED_EVENT = 'mate-auth-changed'
 export const SYNC_CHANGED_EVENT = 'mate-sync-changed'
@@ -13,9 +13,9 @@ export const isLoggedIn = () => !!getToken()
 export const setAuth = (token: string, username: string, lessonId?: string, study?: string | null, stayHere=false) => {
   localStorage.setItem('mate_cloud_token', token)
   localStorage.setItem('mate_cloud_user', username)
-  if(stayHere){ location.reload(); return }
+  if(stayHere){ location.assign(withShareCodePath(location.pathname + location.search + location.hash)); return }
   const fallback = study === 'math' || study === 'english' || study === 'chinese' ? '/study?subject=' + study : '/'
-  location.assign(lessonId ? `/lessons/${encodeURIComponent(lessonId)}` : fallback)
+  location.assign(withShareCodePath(lessonId ? `/lessons/${encodeURIComponent(lessonId)}` : fallback))
 }
 export const clearAuth = () => {
   localStorage.removeItem('mate_cloud_token')
@@ -23,7 +23,7 @@ export const clearAuth = () => {
   for (const storage of [localStorage, sessionStorage]) {
     for (const key of Object.keys(storage)) if (key.startsWith('mate_user_ai_key')) storage.removeItem(key)
   }
-  location.assign('/login')
+  location.assign(withShareCodePath('/login'))
 }
 interface State { exists: boolean; revision: number; etag: string | null; updatedAt: number | null }
 interface Snapshot extends State { data: SnapshotData; clientMutationId?: string }
@@ -62,7 +62,7 @@ export const restoreLocalData = async (data: SnapshotData, expected?: SnapshotDa
   } finally { applying = false }
 }
 const request = async (path: string, token: string, init: RequestInit = {}) => {
-  const response = await monitoredFetch(path, { ...init, cache: 'no-store', signal: AbortSignal.timeout(30000), headers: { Authorization: `Bearer ${token}`, ...init.headers } }, { feature: 'account-save' })
+  const response = await monitoredFetch(path, { ...init, cache: 'no-store', signal: AbortSignal.timeout(30000), headers: { Authorization: `Bearer ${token}`, 'X-Mate-Token': token, ...init.headers } }, { feature: 'account-save' })
   if (response.status === 413) throw new SaveLimitError('存档超过上传限制，本机修改尚未同步。请导出设备副本并联系管理员。')
   const data = await response.json()
   if (!belongs(token)) throw new Error('账号已切换，旧同步已取消')
@@ -178,7 +178,7 @@ export const initializeSync = async () => {
     installed = true
     window.addEventListener('mate-data-changed', syncQuiet)
     window.addEventListener('online', () => { void synchronize() })
-    window.addEventListener('storage', event => { if (event.key === 'mate_cloud_token' || event.key === 'mate_cloud_user') location.reload() })
+    window.addEventListener('storage', event => { if (event.key === 'mate_cloud_token' || event.key === 'mate_cloud_user') location.assign(withShareCodePath(location.pathname + location.search + location.hash)) })
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void synchronize() })
     window.addEventListener('beforeunload', event => { if (cacheOwner && status.phase !== 'saved') { event.preventDefault(); event.returnValue = '' } })
     setInterval(() => { if (!document.hidden && !overLimit && status.phase !== 'conflict') void synchronize() }, 30000)
@@ -218,7 +218,7 @@ export const fetchMe = async () => {
   const token = getToken()
   if (!token) return { ok: false, expired: true }
   try {
-    const response = await monitoredFetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } })
+    const response = await monitoredFetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, 'X-Mate-Token': token } })
     return { ...await response.json(), expired: response.status === 401 }
   } catch { return { ok: false, expired: false } }
 }

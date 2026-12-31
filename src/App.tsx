@@ -17,9 +17,10 @@ function CoursePage({section, children}:{section:string;children:ReactNode}) {
   const loc=useLocation()
   const course=routeCourse(loc.pathname,loc.search)
   if(!course) return <HomePortal />
+  const pageKey = section === 'exam' ? loc.key : section + course
   if(course==='chinese' && section!=='study' && section!=='ai-teacher' && section!=='lessons' && section!=='practice' || course==='math' && section==='vocabulary')
-    return <Companion key={section+course} section={section} subject={course}/>
-  return <div key={course} className="academy-route">{children}</div>
+    return <Companion key={pageKey} section={section} subject={course}/>
+  return <div key={pageKey} className="academy-route">{children}</div>
 }
 
 const HomePortal = lazy(() => import('./pages/HomePortal'))

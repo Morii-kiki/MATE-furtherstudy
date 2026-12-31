@@ -15,7 +15,7 @@ const gradeHeaders = () => {
   const token = getToken()
   return {
     'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(token ? { Authorization: `Bearer ${token}`, 'X-Mate-Token': token } : {}),
   }
 }
 

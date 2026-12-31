@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { db } from '../db/db'
 import { XP } from '../utils/xp'
+import { withShareCodePath } from '../utils/clientErrorReporter'
 
 export type HomeStage = 'basic' | 'junior'
 
@@ -46,7 +47,7 @@ export const useAppStore = create<AppState>((set) => ({
   },
   resetAll: async () => {
     await db.delete()
-    location.reload()
+    location.assign(withShareCodePath(location.pathname + location.search + location.hash))
   },
 }))
 

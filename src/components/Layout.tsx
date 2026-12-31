@@ -66,11 +66,12 @@ const NAV = [
   ['升学', '/learning-path', 'path', '升本规划', 'STUDY PLAN'],
 ] as const
 const TABS = [
-  ['/lessons','play','跟着学 · 讲课'],
-  ['/practice','target','随机练习'],
-  ['/vocabulary','book','单词表'],
-  ['/exam','paper','历年真题'],
-  ['/ai-teacher','chat','AI 老师辅导'],
+  ['/lessons','play','讲课','跟着学 · 讲课'],
+  ['/practice','target','练习','随机练习'],
+  ['/vocabulary','book','单词','单词表'],
+  ['/exam','paper','真题','历年真题'],
+  ['/ai-teacher','chat','AI 辅导','AI 老师辅导'],
+  ['/wrongbook','notebook','错题','学科错题本'],
 ] as const
 const PAGES: Record<string, [string, string]> = {
   '/settings':['设置','PREFERENCES'], '/wrongbook':['总错题本','REVIEW'],
@@ -85,7 +86,6 @@ const SECTIONS: Record<string, [string, string][]> = {
 export default function Layout({ children, navigationType: suppliedNavigationType }: { children: React.ReactNode; navigationType?: ReturnType<typeof useNavigationType> }) {
   const loc = useLocation()
   const course = routeCourse(loc.pathname, loc.search)
-  const tabs = TABS
   const current = course ? studyUrl(course) : loc.pathname === '/study' ? '/' : loc.pathname
   const item = NAV.find(([,to]) => to === current)
   const [title, caption] = course ? [labels[course], captions[course]] : item ? [item[3],item[4]] : PAGES[current] || ['学习中心','STUDY CENTER']
@@ -116,7 +116,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
   const [username, setUsername] = useState(getUsername() || '')
   const [sync, setSync] = useState(getSyncStatus)
   const [menuOpen, setMenuOpen] = useState(false)
-  const { compact: mobile } = useAdaptiveViewport()
+  const { compact } = useAdaptiveViewport()
   const sidebarRef = useRef<HTMLElement>(null)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { const update = () => setSync(getSyncStatus()); window.addEventListener(SYNC_CHANGED_EVENT, update); return () => window.removeEventListener(SYNC_CHANGED_EVENT, update) }, [])
@@ -153,7 +153,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
     resize.observe(active)
     if (mark.parentElement) resize.observe(mark.parentElement)
     return () => resize.disconnect()
-  }, [current, mobile, homeStage])
+  }, [current, compact, homeStage])
 
   useLayoutEffect(() => {
     const main = mainRef.current
@@ -209,11 +209,11 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
   }, [loc.key, loc.pathname, loc.search, loc.hash, navigationType])
 
   useEffect(() => {
-    if (!mobile) setMenuOpen(false)
-  }, [mobile])
+    if (!compact) setMenuOpen(false)
+  }, [compact])
 
   useEffect(() => {
-    if (!mobile || !menuOpen) return
+    if (!compact || !menuOpen) return
     const sidebar = sidebarRef.current
     if (!sidebar) return
     const main = mainRef.current
@@ -246,7 +246,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
       if (previousFocus?.isConnected && previousFocus.getClientRects().length) previousFocus.focus({ preventScroll: true })
       else if (main?.isConnected) main.focus({ preventScroll: true })
     }
-  }, [mobile, menuOpen])
+  }, [compact, menuOpen])
 
   useEffect(() => {
     if (!loggedIn) return
@@ -281,7 +281,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
     if (getSyncStatus().phase !== 'saved' && !window.confirm('仍有未保存到服务器的记录，已保留在此账号的离线缓存。确定退出吗？')) return
     const token = getToken()
     if (token) {
-      try { await monitoredFetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, { feature: 'user-logout' }) } catch { /* ignore */ }
+      try { await monitoredFetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-Mate-Token': token } }, { feature: 'user-logout' }) } catch { /* ignore */ }
     }
     clearAuth()
     setLoggedIn(false)
@@ -289,11 +289,11 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
     pushToast({ icon: '👋', title: '已退出登录' })
   }
 
-  const drawerOpen = mobile && menuOpen
+  const drawerOpen = compact && menuOpen
   const countdown = settings.examDate ? daysBetween(today, settings.examDate) : null
 
 
-  const onTab = loc.pathname === '/dictation' ? '/vocabulary' : loc.pathname.startsWith('/lessons/') || loc.pathname === '/study' ? '/lessons' : loc.pathname
+  const onTab = loc.pathname === '/dictation' ? '/vocabulary' : loc.pathname.startsWith('/lessons/') ? '/lessons' : loc.pathname
   const backParams = new URLSearchParams()
   backParams.set('subject', 'english')
   const dictationSearch = new URLSearchParams(loc.search)
@@ -309,13 +309,12 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
     if (idx > 0) navigate(-1)
     else navigate('/')
   }
-  const titleUnderlined = loc.pathname === '/study' && !!course
-  return <div className={'app-shell academy' + (drawerOpen ? ' nav-open' : '')} data-layout={mobile ? 'compact' : 'wide'} data-reduced={reduced}>
+  return <div className={'app-shell academy' + (drawerOpen ? ' nav-open' : '')} data-layout={compact ? 'compact' : 'wide'} data-reduced={reduced}>
     <button type="button" className="mobile-nav-backdrop" aria-label="关闭侧栏" inert={!drawerOpen} onClick={() => setMenuOpen(false)} />
-    <aside ref={sidebarRef} id="app-sidebar" className="app-sidebar academy-side" role={drawerOpen ? 'dialog' : undefined} aria-label="学习导航" aria-modal={drawerOpen || undefined} inert={mobile && !drawerOpen}>
+    <aside ref={sidebarRef} id="app-sidebar" className="app-sidebar academy-side" role={drawerOpen ? 'dialog' : undefined} aria-label="学习导航" aria-modal={drawerOpen || undefined} inert={compact && !drawerOpen}>
       <div className="academy-brand">
         <Link to="/" aria-label="MATE 学习中心" onClick={()=>setMenuOpen(false)}><img src="/brand/academy-mark.png" alt="MATE" /></Link>
-        {mobile && <button onClick={()=>setMenuOpen(false)} aria-label="收起导航"><NavIcon name="close" /></button>}
+        {compact && <button onClick={()=>setMenuOpen(false)} aria-label="收起导航"><NavIcon name="close" /></button>}
       </div>
       <nav className="academy-rail">
         <span className="academy-highlight" ref={highlight} hidden aria-hidden="true" />
@@ -326,18 +325,28 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
       </nav>
     </aside>
     <div className="academy-column" inert={drawerOpen}>
-      <header className="academy-bar">
-        {mobile && <button ref={menuButtonRef} aria-label="打开导航" aria-controls="app-sidebar" aria-expanded={drawerOpen} onClick={()=>setMenuOpen(true)}><NavIcon name="menu" /></button>}
+      <header className={course ? "academy-bar course-bar" : "academy-bar"}>
+        {compact && <button type="button" className="academy-menu-button" ref={menuButtonRef} aria-label="打开导航" aria-controls="app-sidebar" aria-expanded={drawerOpen} onClick={()=>setMenuOpen(true)}><NavIcon name="menu" /></button>}
+        {course && <div className="academy-title"><h1>{title}</h1><span lang="en">{caption}</span></div>}
+        {course && <nav aria-label="学科功能" className="academy-tabs">
+          {TABS.map(([path, icon, label, description]) => {
+            const reference = path === '/vocabulary'
+            const math = reference && course === 'math'
+            const chinese = reference && course === 'chinese'
+            const fullName = math ? '公式手册' : chinese ? '文言字词' : path === '/wrongbook' ? title + '错题本' : description
+            return <Link key={path} to={path + '?subject=' + course} title={fullName} aria-current={onTab === path ? 'page' : undefined}>
+              <NavIcon name={math ? 'function' : icon}/>{math ? '公式' : chinese ? '字词' : label}
+            </Link>
+          })}
+        </nav>}
         {loc.pathname === '/dictation' && <Link to={dictationBackHref} className="academy-back-link" aria-label="返回单词表" title="返回单词表"><span aria-hidden="true">←</span>返回单词表</Link>}
         {loc.pathname.startsWith('/lessons/') && <Link to={lessonBackHref} className="academy-back-link" aria-label="返回全部课程" title="返回全部课程"><span aria-hidden="true">←</span>全部课程</Link>}
         {loc.pathname === '/wrongbook' && <button type="button" className="academy-back-link" aria-label="返回上一页" title="返回上一页" onClick={goBack}><span aria-hidden="true">←</span>返回</button>}
-        <div className="academy-title"><span>{caption}</span><h1>{course ? <Link to={studyUrl(course)} data-current={titleUnderlined ? 'true' : undefined} aria-current={titleUnderlined ? 'page' : undefined}>{title}</Link> : title}</h1></div>
-        {course ? <nav aria-label="学科功能" className="academy-tabs">{tabs.map(([path,icon,label])=>
-          <Link key={path} to={path+'?subject='+course} aria-current={!titleUnderlined && onTab===path ? 'page' : undefined}><NavIcon name={path==='/vocabulary' && course==='math' ? 'function' : icon}/>{path==='/vocabulary' && course==='math' ? '公式' : path==='/vocabulary' && course==='chinese' ? '文言字词' : label}</Link>)}</nav> :
-          SECTIONS[current] && <nav aria-label="页面分区" className="academy-tabs">{SECTIONS[current].map(([id,label],idx)=>
+        {!course && <div className="academy-title"><span>{caption}</span><h1>{title}</h1></div>}
+        {!course && SECTIONS[current] && <nav aria-label="页面分区" className="academy-tabs">{SECTIONS[current].map(([id,label],idx)=>
             <Link key={id} to={current+(id?'#'+id:'')} aria-current={(loc.hash ? loc.hash==='#'+id : idx===0) ? 'location' : undefined}>{label}</Link>)}</nav>}
         <div className="academy-tools">
-          <Link aria-label="总错题本" title="总错题本" aria-current={current === '/wrongbook' ? 'page' : undefined} to="/wrongbook"><NavIcon name="notebook"/><span>错题本</span></Link>
+          {!course && <Link aria-label="总错题本" title="总错题本" aria-current={current === '/wrongbook' ? 'page' : undefined} to="/wrongbook"><NavIcon name="notebook"/><span>错题本</span></Link>}
           <Link aria-label="成就" title="成就" aria-current={current === '/achievements' ? 'page' : undefined} to="/achievements"><NavIcon name="trophy"/></Link>
           <Link aria-label="设置" title="设置" aria-current={current === '/settings' ? 'page' : undefined} to="/settings"><NavIcon name="settings"/></Link>
           <i />

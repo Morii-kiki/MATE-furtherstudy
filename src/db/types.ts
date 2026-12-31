@@ -160,12 +160,19 @@ export interface AiConversation {
   topicSummary?: string
 }
 
+export interface TutorReference {
+  lessonId: string
+  title: string
+  topic: string
+}
+
 export interface AiMessage {
   id: string
   conversationId: string
   role: 'user' | 'assistant'
   text: string
   images?: string[]
+  references?: TutorReference[]
   status: 'complete' | 'pending' | 'error'
   createdAt: number
 }

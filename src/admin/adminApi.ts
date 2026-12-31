@@ -1,3 +1,5 @@
+import { withShareCodePath } from '../utils/clientErrorReporter'
+
 export interface AdminIdentity {
   username: string
   role: string
@@ -204,7 +206,7 @@ export const adminRequest = async <T,>(path: string, init: RequestInit = {}, mut
   if (mutation && csrfToken) headers.set('X-CSRF-Token', csrfToken)
   let response: Response
   try {
-    response = await fetch(path, { ...init, headers, credentials: 'same-origin' })
+    response = await fetch(withShareCodePath(path), { ...init, headers, credentials: 'same-origin' })
   } catch {
     throw new AdminApiError('无法连接后台服务，请检查服务器状态', 0, 'ADMIN_NETWORK_ERROR')
   }

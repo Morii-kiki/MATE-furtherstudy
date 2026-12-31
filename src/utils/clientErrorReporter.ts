@@ -17,7 +17,39 @@ export interface ClientErrorContext {
 
 const REPORT_PATH = '/api/client-errors'
 const TOKEN_KEY = 'mate_cloud_token'
+const SHARE_CODE_KEY = 'mate_share_code'
 let installed = false
+
+// 分享部署的网关要求每个请求携带 sharecode；手机浏览器可能拒绝 HttpOnly 分享 Cookie，
+// 因此从首次打开的完整分享链接中记录 sharecode，并给后续所有 API/整页跳转补上。
+export const getShareCode = (): string => {
+  if (typeof window === 'undefined') return ''
+  let fromUrl = ''
+  try { fromUrl = new URLSearchParams(window.location.search).get('sharecode')?.trim() || '' } catch { fromUrl = '' }
+  if (fromUrl) {
+    try { sessionStorage.setItem(SHARE_CODE_KEY, fromUrl); localStorage.setItem(SHARE_CODE_KEY, fromUrl) } catch { /* 隐私模式忽略 */ }
+    return fromUrl
+  }
+  try { return sessionStorage.getItem(SHARE_CODE_KEY) || localStorage.getItem(SHARE_CODE_KEY) || '' } catch { return '' }
+}
+getShareCode()
+
+export const withShareCodePath = (path: string): string => {
+  const code = getShareCode()
+  if (!code || !path) return path
+  try {
+    const url = new URL(path, window.location.origin)
+    if (url.searchParams.has('sharecode')) return path
+    url.searchParams.set('sharecode', code)
+    return url.pathname + url.search + url.hash
+  } catch { return path }
+}
+
+const withShareCode = (input: RequestInfo | URL): RequestInfo | URL => {
+  if (typeof input === 'string') return withShareCodePath(input)
+  if (input instanceof URL) return withShareCodePath(input.toString())
+  return input
+}
 
 const safeMessage = (reason: unknown) => {
   if (reason instanceof Error) return reason.message || reason.name
@@ -32,9 +64,9 @@ export const reportClientError = async (reason: unknown, context: ClientErrorCon
   if (typeof window === 'undefined') return null
   const token = localStorage.getItem(TOKEN_KEY)
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (token) headers.Authorization = `Bearer ${token}`
+  if (token) { headers.Authorization = `Bearer ${token}`; headers['X-Mate-Token'] = token }
   try {
-    const response = await fetch(REPORT_PATH, {
+    const response = await fetch(withShareCodePath(REPORT_PATH), {
       method: 'POST',
       headers,
       keepalive: true,
@@ -78,7 +110,7 @@ export const monitoredFetch = async (input: RequestInfo | URL, init: RequestInit
   const path = (() => { try { return new URL(requestUrl, window.location.origin).pathname } catch { return currentPath() } })()
   const method = String(init.method || (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET')).toUpperCase()
   try {
-    const response = await fetch(input, init)
+    const response = await fetch(withShareCode(input), init)
     if ((response.status >= 500 || (response.status >= 400 && /\/api\/(ai\/|sync\/)/.test(path))) && path !== REPORT_PATH) {
       void reportClientError(new Error(`服务器返回 HTTP ${response.status}`), { ...context, source: 'api', code: `HTTP_${response.status}`, path, method, httpStatus: response.status })
     }

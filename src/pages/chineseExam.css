@@ -1,6 +1,4 @@
 /* 语文历年真题 · 对齐数学真题的布局补充（不改全局 academy.css / index.css） */
-.academy-list:has(.zh-workspace) { padding: 0; }
-
 .zh-workspace .zh-taking-layout {
   display: grid;
   gap: 0;

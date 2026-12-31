@@ -64,7 +64,8 @@ import {
   setAiProviderEnabled,
   testAiProvider,
 } from './aiProviderStore.mjs'
-import { AiUserGatewayError, callUserAiGateway } from './aiUserGateway.mjs'
+import { AiUserGatewayError, callTutorProvider, callUserAiGateway } from './aiUserGateway.mjs'
+import { previewTutor } from './tutorHarness.mjs'
 import { handleExamRoutes } from './examRoutes.mjs'
 import { startExamWorker } from './examStore.mjs'
 import {
@@ -276,6 +277,9 @@ const syncStateFromEnvelope = (envelope) => ({
 
 // ---------- 认证辅助 ----------
 const readToken = (req) => {
+  // 分享部署网关会覆写 Authorization 用于自身鉴权，因此优先读取专用账号令牌头。
+  const dedicated = req.headers['x-mate-token']
+  if (typeof dedicated === 'string' && dedicated.trim()) return dedicated.trim()
   const h = req.headers.authorization || ''
   return h.startsWith('Bearer ') ? h.slice(7) : null
 }
@@ -485,53 +489,32 @@ const officialProviders = () => {
   ].filter((provider) => provider.baseURL && provider.apiKey && provider.model)
 }
 
-const normalizeTutorMessages = (body) => {
-  const subject = ['auto', 'english', 'math', 'chinese'].includes(body.subject) ? body.subject : 'auto'
-  if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 24) throw new Error('对话内容无效')
-  let textTotal = 0
-  let imageTotal = 0
-  const messages = body.messages.map((message) => {
-    if (!['user', 'assistant'].includes(message?.role)) throw new Error('对话角色无效')
-    const text = String(message.text || '').slice(0, 8000)
-    textTotal += text.length
-    const images = Array.isArray(message.images) ? message.images.slice(0, 3) : []
-    imageTotal += images.length
-    if (images.some((image) => !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(image)) || String(image).length > 2.1 * 1024 * 1024)) throw new Error('图片格式或大小无效')
-    const content = images.length
-      ? [{ type: 'text', text: text || '请分析图片中的题目。' }, ...images.map((image) => ({ type: 'image_url', image_url: { url: image } }))]
-      : text
-    return { role: message.role, content }
-  })
-  if (textTotal > 40000 || imageTotal > 3) throw new Error('对话内容过长')
-  const mode = subject === 'chinese' ? '当前辅导模式：大学语文。' : subject === 'math' ? '当前辅导模式：高等数学。' : subject === 'english' ? '当前辅导模式：英语。' : '当前辅导模式：自动识别语文、英语或高等数学。'
-  return [{ role: 'system', content: `${TUTOR_PROMPT}\n\n${mode}` }, ...messages]
+const tutorConnection = (res) => {
+  const controller = new AbortController()
+  res.once('close', () => { if (!res.writableEnded) controller.abort() })
+  return controller.signal
 }
 
-const callOfficialTutor = async (body) => {
+const callOfficialTutor = async (body, connection) => {
   const providers = officialProviders()
   if (!providers.length) throw new Error('官方 AI 尚未配置')
-  const messages = normalizeTutorMessages(body)
-  let lastError = new Error('官方 AI 暂时不可用')
+  const signal = AbortSignal.any([connection, AbortSignal.timeout(62000)])
   for (const provider of providers.slice(0, 2)) {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), Number(provider.timeoutMs || process.env.AI_OFFICIAL_TIMEOUT_MS || 60000))
     try {
-      if (provider.managed) await assertAiProviderDestination(provider.baseURL)
-      const response = await fetch(`${provider.baseURL.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
-        body: JSON.stringify({ model: provider.model, messages, max_tokens: Number(provider.maxOutputTokens || process.env.AI_OFFICIAL_MAX_OUTPUT_TOKENS || 1600) }),
+      // Managed providers need the public destination guard. Legacy endpoints are server-configured.
+      return await callTutorProvider(body, {
+        ...provider,
+        maxOutputTokens: provider.maxOutputTokens || process.env.AI_OFFICIAL_MAX_OUTPUT_TOKENS || 1600,
+      }, {
+        systemPrompt: TUTOR_PROMPT, signal,
+        timeoutMs: provider.timeoutMs || process.env.AI_OFFICIAL_TIMEOUT_MS || 60000,
+        destinationGuard: provider.managed ? assertAiProviderDestination : async () => {},
       })
-      if (!response.ok) throw new Error(`upstream ${response.status}`)
-      const data = await response.json()
-      const text = data.choices?.[0]?.message?.content
-      if (!text) throw new Error('empty upstream response')
-      return String(text).slice(0, 30000)
     } catch (error) {
-      lastError = error
-    } finally { clearTimeout(timer) }
+      if (error instanceof AiUserGatewayError && /^(AI_MESSAGE|AI_IMAGE)/.test(error.code)) throw error
+      if (signal.aborted) break
+    }
   }
-  console.error('Official AI request failed:', lastError.message)
   throw new Error('官方 AI 暂时不可用，请稍后再试')
 }
 
@@ -1282,6 +1265,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: true,
       officialAvailable: officialProviders().length > 0,
+      tutorRuntime: 'deepseek-harness',
       officialProviders: Math.min(2, officialProviders().length),
       requiresLogin: true,
       userGatewayAvailable: true,
@@ -1303,16 +1287,32 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  if (url.pathname === '/api/ai/preview' && req.method === 'POST') {
+    if (!sameOriginAiRequest(req)) return sendJson(res, 403, { ok: false, message: '请求来源校验失败' })
+    if (!userAiRateLimit(req)) return sendJson(res, 429, { ok: false, message: '请求过于频繁，请稍后重试' })
+    try {
+      const { subject, question, practice } = JSON.parse(await readBody(req, 4096))
+      if (!['chinese', 'math', 'english', 'auto'].includes(subject) || typeof question !== 'string' || !question.trim() || question.length > 240) {
+        return sendJson(res, 400, { ok: false, message: '请提供学科和简短的知识点' })
+      }
+      const signal = AbortSignal.any([tutorConnection(res), AbortSignal.timeout(5000)])
+      const result = await previewTutor({ subject, question, practice: practice === true }, signal)
+      sendJson(res, 200, { ok: true, simulated: true, ...result }, { 'Cache-Control': 'no-store' })
+    } catch (error) { sendAiGatewayError(res, error) }
+    return
+  }
+
   if (url.pathname === '/api/ai/chat' && req.method === 'POST') {
     const userId = requireAuth(req, res)
     if (!userId) return
     if (!aiRateLimit(userId)) return sendJson(res, 429, { ok: false, message: 'AI 请求过于频繁，请稍后再试' })
     try {
       const body = JSON.parse(await readBody(req, 6 * 1024 * 1024))
-      const text = await callOfficialTutor(body)
-      sendJson(res, 200, { ok: true, text })
+      const result = await callOfficialTutor(body, tutorConnection(res))
+      sendJson(res, 200, { ok: true, text: result.text, references: result.references }, { 'Cache-Control': 'no-store' })
     } catch (error) {
-      sendJson(res, error.message.includes('过长') || error.message.includes('无效') ? 400 : 503, { ok: false, message: error.message })
+      if (error instanceof AiUserGatewayError || error instanceof SyntaxError || error.message === 'body too large') return sendAiGatewayError(res, error)
+      sendJson(res, 503, { ok: false, message: error.message })
     }
     return
   }
@@ -1333,8 +1333,8 @@ const server = http.createServer(async (req, res) => {
     if (!userAiRateLimit(req)) return sendJson(res, 429, { ok: false, code: 'AI_RATE_LIMITED', message: 'AI 请求过于频繁，请稍后再试' }, { 'Cache-Control': 'no-store' })
     try {
       const body = JSON.parse(await readBody(req, 6 * 1024 * 1024))
-      const result = await callUserAiGateway(body, { systemPrompt: TUTOR_PROMPT })
-      sendJson(res, 200, { ok: true, text: result.text }, { 'Cache-Control': 'no-store' })
+      const result = await callUserAiGateway(body, { systemPrompt: TUTOR_PROMPT, signal: tutorConnection(res) })
+      sendJson(res, 200, { ok: true, text: result.text, references: result.references }, { 'Cache-Control': 'no-store' })
     } catch (error) { sendAiGatewayError(res, error) }
     return
   }

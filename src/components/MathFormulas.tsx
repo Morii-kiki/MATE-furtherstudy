@@ -58,13 +58,13 @@ export default function MathFormulas() {
     }
   }
 
-  return <div className="academy-list">
-    <h2 className="mb-2">公式</h2>
-    <p className="mb-6 text-sm" style={{ color: 'var(--quiet)' }}>
+  return <div className="academy-list academy-reference">
+    <h2 className="mb-1">公式</h2>
+    <p className="mb-4 text-sm" style={{ color: 'var(--quiet)' }}>
       浙江专升本《高等数学》公式速查 · 按 M0–M9 考纲模块整理，点击展开查看公式解析、适用条件与易错要点（以当年公告为准）。
     </p>
 
-    <div className="mb-6 flex flex-wrap items-center gap-3">
+    <div className="mb-4 flex flex-wrap items-center gap-3">
       <label className="flex min-w-[240px] flex-1 items-center gap-2 rounded-xl border px-4 py-2.5 text-sm"
         style={{ borderColor: 'var(--line)', background: 'white', color: 'var(--quiet)' }}>
         <span className="sr-only">搜索公式名称、表达式或要点</span>

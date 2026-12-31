@@ -1,4 +1,5 @@
 import MathFormulas from '../components/MathFormulas'
+import PaperPicker, { type PaperSummary } from '../components/exam/PaperPicker'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -14,7 +15,7 @@ import './chineseExam.css'
 import {
   papers, paperOf, isMissingStem, isEssay, EXAM_DURATION_MINUTES,
   loadNavMemory, saveNavMemory, loadDraft, saveDraft, clearDraft, emptyDraft,
-  loadRecords, addRecord, loadUnfinishedDrafts, visibleQuestions,
+  loadRecords, addRecord, updateRecordScore, visibleQuestions, type ExamPaper, type ExamRecord,
   type ExamDraft, type ExamMode, type ExamQuestion, type NavMemory, type NavPosition, type EssayMethod,
 } from './zhExamStore'
 
@@ -143,9 +144,9 @@ function ChineseVocabulary() {
     return ordered.filter((term) => !needle || [term.word, term.meaning, term.example].some((text) => text.toLowerCase().includes(needle)))
   }, [focusWord, needle])
 
-  return <div className="mx-auto w-full max-w-[1100px] px-[clamp(24px,4vw,65px)] py-[clamp(24px,4vw,65px)]">
+  return <div className="academy-reference">
     <h2 className="text-[clamp(24px,2vw,42px)] font-bold leading-tight text-slate-950">文言字词</h2>
-    <label className="mt-6 flex items-center gap-2 rounded-xl border border-[#d8e3e8] bg-white px-4 py-3 focus-within:border-[#245476] focus-within:ring-4 focus-within:ring-[#245476]/10">
+    <label className="mt-4 flex items-center gap-2 rounded-xl border border-[#d8e3e8] bg-white px-4 py-3 focus-within:border-[#245476] focus-within:ring-4 focus-within:ring-[#245476]/10">
       <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#506078]" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索字词、释义或例句" aria-label="搜索文言字词" autoComplete="off" className="min-w-0 flex-1 bg-transparent text-sm text-[#182c45] outline-none placeholder:text-[#8a9aa8]" />
     </label>
@@ -370,46 +371,74 @@ async function fileToDataUrl(file: File): Promise<string> {
   }
 }
 
-function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
+function chinesePaperStatus(paper: ExamPaper, draft: ExamDraft | null, record: ExamRecord | undefined, now: number): PaperSummary {
+  if (!draft) {
+    if (!record) return { kind: 'new' }
+    const date = new Date(record.submittedAt).toLocaleDateString('zh-CN')
+    return { kind: 'scored', unit: '题', result: { score: record.score, total: record.total, date } }
+  }
+  const questions = paper.questions.filter(q => !isMissingStem(q) && !isEssay(q))
+  if (draft.stage === 'taking') {
+    const visible = questions.filter(q => draft.scope === 'total' || draft.section === q.type)
+    const answered = visible.filter(q => draft.answers[q.number]?.trim() || draft.ratings[q.number] !== undefined).length
+    const remaining = draft.mode === 'exam' && draft.deadlineAt ? Math.max(0, Math.ceil((draft.deadlineAt - now) / 1000)) : null
+    return { kind: 'doing', answered, total: visible.length, remaining }
+  }
+  if (questions.some(q => q.type !== 'single' && draft.answers[q.number]?.trim() && draft.ratings[q.number] === undefined)) {
+    return { kind: 'submitted' }
+  }
+  // 语文记录的是核对正确的题数，不能把它当成卷面分。
+  const score = questions.filter(q => q.type === 'single' ? draft.answers[q.number] === q.answer : draft.ratings[q.number] === true).length
+  const date = new Date(draft.submittedAt ?? draft.startedAt).toLocaleDateString('zh-CN')
+  return { kind: 'scored', unit: '题', result: { score, total: questions.length, date } }
+}
+
+function ChineseExamList({ nav, onStart, onResume }: {
   nav: NavMemory
-  onStart: (year: number) => void
+  onStart: (year: number, mode: ExamMode) => void
   onResume: (draft: ExamDraft) => void
-  updateSettings: (patch: Partial<NavMemory>) => void
 }) {
-  const [selectedYear, setSelectedYear] = useState<number>(() => nav.year ?? papers[0]?.year ?? 2025)
+  const [selected, setSelected] = useState(() => paperOf(nav.year) ?? papers[0])
   const [modeFilter, setModeFilter] = useState<'all' | ExamMode>('all')
   const [showUnfinished, setShowUnfinished] = useState(false)
-  const selected = paperOf(selectedYear)
-  const unfinished = loadUnfinishedDrafts()
+  const [drafts] = useState(() => new Map(papers.map(paper => [paper.year, loadDraft(paper.year)])))
+  const [records] = useState(loadRecords)
+  const unfinished = [...drafts.values()].filter((draft): draft is ExamDraft => draft?.stage === 'taking')
+    .sort((a, b) => b.startedAt - a.startedAt)
+  const [now, setNow] = useState(Date.now)
+  const counting = unfinished.some(draft => draft.mode === 'exam' && draft.deadlineAt && draft.deadlineAt > now)
+  useEffect(() => {
+    if (!counting) return
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [counting])
+  if (!selected) return <div className="academy-list"><h2>暂无真题</h2></div>
   const filtered = modeFilter === 'all' ? unfinished : unfinished.filter(draft => draft.mode === modeFilter)
-  const resume = filtered[0] || null
-  const answeredOf = (draft: ExamDraft) => Object.keys(draft.answers).filter(no => Boolean(draft.answers[Number(no)]?.trim())).length
-
-  return <div className="min-h-full bg-slate-50 p-4 md:p-6">
+  const resume = unfinished[0]
+  const answeredOf = (draft: ExamDraft) => Object.values(draft.answers).filter(answer => answer?.trim()).length
+  const statusOf = (paper: ExamPaper) => chinesePaperStatus(paper, drafts.get(paper.year) ?? null, records.find(item => item.year === paper.year), now)
+  const draft = drafts.get(selected.year)
+  const status = statusOf(selected)
+  const practice = draft?.mode === 'practice'
+  return <div className="min-h-full bg-slate-50 p-5 md:p-9">
     <div className="mx-auto max-w-6xl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold text-slate-900">大学语文历年真题</h2>
-        <Link className="inline-flex min-h-8 items-center text-xs text-slate-500 hover:text-blue-600" to="/study?subject=chinese">← 返回语文学习中心</Link>
-      </div>
-      {resume && <div className="mt-3 flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center">
+      <h2 className="text-2xl font-semibold text-slate-900">大学语文历年真题</h2>
+      {resume && <div className="mt-6 flex flex-col justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 sm:flex-row sm:items-center">
         <div>
-          <h3 className="text-sm font-semibold text-amber-900">有一场未结束的{modeLabel(resume.mode) === '考试模式' ? '考试' : '作答'}</h3>
-          <p className="mt-1 text-xs text-amber-800">答卷已恢复，计时按最初截止时间继续；已超时的答卷将自动交卷。仅显示本门学科（大学语文）未结束答卷。</p>
+          <h3 className="text-sm font-semibold text-amber-900">{resume.mode === 'practice' ? '有一份未完成的练习' : '有一场未结束的考试'}</h3>
+          <p className="mt-1 text-xs text-amber-800">{resume.year} 年 · {resume.mode === 'practice' ? '已保存进度，练习不计时。' : '考试按原截止时间计时，超时后再次进入将自动交卷。'}</p>
         </div>
-        <button type="button" onClick={() => onResume(resume)} className="min-h-11 rounded-xl bg-amber-900 px-5 py-2.5 text-sm font-medium text-white">继续{modeLabel(resume.mode) === '考试模式' ? '考试' : '作答'}</button>
+        <button type="button" data-testid="exam-continue" onClick={() => onResume(resume)} className="rounded-xl bg-amber-900 px-5 py-2.5 text-sm text-white">{resume.mode === 'practice' ? '继续练习' : '继续考试'}</button>
       </div>}
-      {unfinished.length > 0 && <section className="mt-2 rounded-xl border border-amber-100 bg-white p-4">
+      {unfinished.length > 1 && <section className="mt-2 rounded-xl border border-amber-100 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button type="button" aria-expanded={showUnfinished} onClick={() => setShowUnfinished(!showUnfinished)} className="text-xs font-semibold text-amber-900">
-            {showUnfinished ? '▼' : '▶'} 查看全部未结束答卷与恢复副本（{filtered.length}）
+            {showUnfinished ? '▼' : '▶'} 查看全部未结束答卷（{filtered.length}）
           </button>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="未结束答卷模式筛选">
             {([['all', '全部'], ['practice', '练习模式'], ['exam', '考试模式']] as const).map(([value, label]) =>
               <button key={value} type="button" aria-pressed={modeFilter === value}
-                onClick={() => {
-                  setModeFilter(value)
-                  if (value !== 'all') updateSettings({ mode: value })
-                }}
+                onClick={() => setModeFilter(value)}
                 className={`min-h-9 rounded-lg px-3 py-1.5 text-xs ${modeFilter === value ? 'bg-amber-900 font-semibold text-white' : 'border border-slate-200 text-slate-600 hover:border-amber-300'}`}>{label}</button>)}
           </div>
         </div>
@@ -421,38 +450,22 @@ function ChineseExamList({ nav, onStart, onResume, updateSettings }: {
           {!filtered.length && <p className="py-2 text-xs text-slate-400">该模式下暂无未结束答卷</p>}
         </div>}
       </section>}
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-        <span className="text-slate-500">新答卷默认方式</span>
-        {(['practice', 'exam'] as ExamMode[]).map(mode =>
-          <button key={mode} type="button" aria-pressed={nav.mode === mode} onClick={() => updateSettings({ mode })}
-            className={`min-h-9 rounded-lg px-3 py-1.5 ${nav.mode === mode ? 'bg-blue-600 font-semibold text-white' : 'border border-slate-200 bg-white text-slate-600 hover:border-blue-300'}`}>{modeLabel(mode)}</button>)}
-      </div>
-      <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">选择一套真题</h2>
-            <span className="text-xs text-slate-400">{papers.length} 套</span>
-          </div>
-          {papers.length ? <div className="grid gap-3 sm:grid-cols-2">
-            {papers.map(paper => <button type="button" key={paper.paperId} aria-pressed={selectedYear === paper.year}
-              onClick={() => setSelectedYear(paper.year)}
-              className={`rounded-2xl border bg-white p-4 text-left ${selectedYear === paper.year ? 'border-blue-300 ring-2 ring-blue-100' : 'border-slate-200 hover:border-blue-200'}`}>
-              <div className="text-3xl font-semibold">{paper.year}</div>
-              <div className="mt-3 text-sm font-semibold">浙江专升本 · 大学语文</div>
-              <div className="mt-1.5 text-xs text-slate-400">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore}</div>
-            </button>)}
-          </div> : <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400">暂无真题</div>}
-        </section>
-        <aside>
-          <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-5">
-            <p className="text-xs font-semibold text-blue-600">当前选择</p>
-            <p className="mt-3 text-5xl font-semibold">{selected?.year ?? '—'}</p>
-            <h3 className="mt-2 font-semibold">浙江专升本 · 大学语文</h3>
-            <p className="mt-4 text-sm leading-6 text-slate-500">{selected?.durationMinutes ?? 150} 分钟 · {selected?.totalScore ?? 150} 分<br />自动保存 · 题号导航 · 电子作答</p>
-            <button type="button" disabled={!selected} onClick={() => selected && onStart(selected.year)} className={`${primary} mt-5 w-full`}>查看须知并进入考场</button>
-          </div>
-        </aside>
-      </div>
+      <PaperPicker papers={papers} selectedPaper={selected} label="大学语文" countLabel={papers.length + ' 套 · 含解析 PDF'}
+        identify={paper => paper.paperId} statusOf={statusOf} onSelect={setSelected}>
+        {draft ? <>
+          <button type="button" className={`${primary} mt-6 w-full`} onClick={() => onResume(draft)}>
+            {draft.stage === 'taking' ? (practice ? '继续练习' : '继续考试') : status.kind === 'submitted' ? '查看答卷 · 核分' : '查看答卷'}
+          </button>
+          {status.kind === 'scored' && <button type="button" className={`${btn} mt-3 w-full`} onClick={() => onStart(selected.year, draft.mode)}>重做本套</button>}
+        </> : <>
+          <p className="mt-3 text-[11px] leading-5 text-emerald-700">练习不计时，选择题即时判分，填空和主观题可对照解析自评。</p>
+          <button type="button" data-testid="exam-practice-start" onClick={() => onStart(selected.year, 'practice')}
+            className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">练习模式 · 逐题即时核分</button>
+          <button type="button" data-testid="exam-library-enter" onClick={() => onStart(selected.year, 'exam')}
+            className={`${primary} mt-6 w-full`}>考试模式 · 查看须知</button>
+        </>}
+        {selected.paperUrl && <a href={selected.paperUrl} target="_blank" rel="noreferrer" className="mt-3 block text-center text-xs text-slate-500 underline">仅预览原卷</a>}
+      </PaperPicker>
     </div>
   </div>
 }
@@ -476,14 +489,14 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
   return <div className="min-h-full bg-slate-50 p-5 md:p-9">
     <div className="mx-auto max-w-4xl rounded-3xl border border-slate-200 bg-white p-6 md:p-8">
       <button type="button" onClick={requestBack} className="text-xs text-slate-500">← 返回真题库</button>
-      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
+      {records.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-600">
         <span className="font-semibold text-blue-700">本卷作答统计</span>
         <span>累计作答 <b className="text-slate-900">{records.length}</b> 次</span>
-        <span>最高分 <b className="text-slate-900">{bestScore ?? '—'}</b> / {records[0]?.total ?? paper.totalScore}</span>
-        <span>最近得分 <b className="text-slate-900">{records[0]?.score ?? '—'}</b> / {records[0]?.total ?? '—'}</span>
+        <span>最多答对 <b className="text-slate-900">{bestScore}</b> 题</span>
+        <span>最近答对 <b className="text-slate-900">{records[0].score}</b> / {records[0].total} 题</span>
         <span>最近用时 <b className="text-slate-900">{records[0]?.minutes ?? '—'}</b> 分钟</span>
-      </div>
-      <p className="mt-4 text-xs font-semibold tracking-widest text-blue-600">电脑端模拟考试</p>
+      </div>}
+      <p className="mt-4 text-xs font-semibold tracking-widest text-blue-600">{nav.mode === 'practice' ? '逐题练习' : '电脑端模拟考试'}</p>
       <h1 className="mt-2 text-2xl font-semibold md:text-3xl">{paperTitle(year)}</h1>
       <div className="mt-5 grid gap-6 md:grid-cols-[1fr_250px]">
         <section>
@@ -524,7 +537,8 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
           <p className="mt-4 text-lg font-semibold">大学语文</p>
           <p className="mt-3 text-sm text-slate-500">{paper.durationMinutes} 分钟 · 满分 {paper.totalScore}</p>
           <p className="mt-3 text-xs leading-6 text-slate-500">建议电脑横屏使用，答题区可加宽。平板 / 手机可在题目和答题卡之间切换。</p>
-          <button type="button" onClick={() => onEnter(year)} className={`${primary} mt-6 w-full`}>{hasUnfinished ? '继续作答并开始计时' : '进入考场并开始计时'}</button>
+          <button type="button" onClick={() => onEnter(year)} className={`${primary} mt-6 w-full`}>{hasUnfinished ? '继续作答' : nav.mode === 'practice' ? '开始练习' : '进入考场并开始计时'}</button>
+          {draft?.stage === 'result' && <p className="mt-3 text-xs text-amber-700">开始后将替换上次答卷，历史成绩保留。</p>}
         </aside>
       </div>
       {confirmBack && <Dialog title="是否直接退出？" description="直接退出不会交卷，已填内容已自动暂存在本机；下次进入可继续作答。"
@@ -536,15 +550,15 @@ function ChineseExamOverview({ year, nav, updateSettings, onEnter, onBack }: {
   </div>
 }
 
-function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
+function ChineseExamTaking({ year, nav, updateNav, onBack }: {
   year: number
   nav: NavMemory
   updateNav: (patch: Partial<NavMemory>) => void
   onBack: () => void
-  onList: () => void
 }) {
   const [draft, setDraft] = useState<ExamDraft>(() => {
     const existing = loadDraft(year)
+    if (existing?.stage === 'result' && nav.level === 'result') return existing
     if (existing && existing.stage === 'taking') {
       if (existing.mode === 'exam' && !existing.deadlineAt) {
         const next = { ...existing, deadlineAt: Date.now() + EXAM_DURATION_MINUTES * 60000 }
@@ -560,6 +574,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [confirmBack, setConfirmBack] = useState(false)
+  const [confirmSubmit, setConfirmSubmit] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [navFilter, setNavFilter] = useState<'all' | 'unanswered' | 'marked'>('all')
   const [mobileTab, setMobileTab] = useState<'question' | 'nav'>('question')
@@ -726,7 +741,12 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
   const rateBlank = async (questionNumber: number, isRight: boolean) => {
     const q = allScorable.find(item => item.number === questionNumber)
     const mine = draft.answers[questionNumber] || ''
-    update({ ratings: { ...draft.ratings, [questionNumber]: isRight } })
+    const ratings = { ...draft.ratings, [questionNumber]: isRight }
+    update({ ratings })
+    if (draft.stage === 'result' && draft.submittedAt) {
+      const score = allScorable.filter(item => item.type === 'single' ? draft.answers[item.number] === item.answer : ratings[item.number] === true).length
+      updateRecordScore(year, draft.submittedAt, score)
+    }
     if (!isRight && mine.trim() && q) await recordWrongOnce(q, mine)
   }
   const restart = () => {
@@ -780,7 +800,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
         </div>}
         <div className="mt-6 flex flex-wrap gap-3">
           <button type="button" className={btn} onClick={restart}>重做本套</button>
-          <button type="button" className={primary} onClick={onList}>返回真题列表</button>
+          <button type="button" className={primary} onClick={onBack}>返回真题列表</button>
         </div>
       </div>
     </div>
@@ -842,8 +862,8 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {draft.mode === 'exam' && <button type="button" aria-label="显示或隐藏倒计时" className={`min-h-11 rounded-xl px-3 py-2 font-mono text-sm tabular-nums ${remain <= 300000 ? 'bg-red-50 text-red-700' : 'bg-slate-50 text-slate-600'}`}>{formatClock(remain)}</button>}
-        <button type="button" disabled={saving} onClick={() => void submit()} className={primary}>{saving ? '正在交卷…' : '检查并交卷'}</button>
-        <button type="button" onClick={requestBack} className={btn}>直接退出</button>
+        <button type="button" disabled={saving} onClick={() => setConfirmSubmit(true)} className={primary}>{saving ? '正在交卷…' : '检查并交卷'}</button>
+        <button type="button" onClick={requestBack} className={btn}>保存并退出</button>
       </div>
     </header>
     <div className="exam-save-strip flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 text-[11px] sm:px-5">
@@ -957,7 +977,7 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
               <span className="text-xs tabular-nums text-slate-400">{draft.index + 1}/{questions.length}</span>
               {draft.index < questions.length - 1
                 ? <button type="button" onClick={() => update({ index: draft.index + 1 })} className={`${primary} flex-1`}>下一题</button>
-                : <button type="button" disabled={saving} onClick={() => void submit()} className={`${primary} flex-1`}>{saving ? '正在保存…' : '交卷并核对答案'}</button>}
+                : <button type="button" disabled={saving} onClick={() => setConfirmSubmit(true)} className={`${primary} flex-1`}>{saving ? '正在保存…' : '交卷并核对答案'}</button>}
             </div>
           </div>}
         </section>
@@ -974,9 +994,15 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
       </div>
     </div>
     {notice && <div role="status" className="shrink-0 border-t border-slate-200 bg-white px-5 py-2 text-xs text-slate-500">{notice}</div>}
-    {confirmBack && <Dialog title="是否直接退出？" description="直接退出不会交卷。已填写内容已自动暂存在本机，下次进入可继续作答；考试模式剩余时间不暂停。"
+    {confirmSubmit && <Dialog title="确认交卷？" description="交卷后将锁定答案，可以对照解析核分。"
+      onClose={() => setConfirmSubmit(false)}
+      footer={<><button type="button" className={btn} onClick={() => setConfirmSubmit(false)}>继续作答</button>
+        <button type="button" disabled={saving} className={primary} onClick={() => { setConfirmSubmit(false); void submit() }}>确认交卷</button></>}>
+      <p className="text-sm text-slate-600">已答 {answeredCount} / {scorable.length} 题，标记 {marks.length} 题。</p>
+    </Dialog>}
+    {confirmBack && <Dialog title="保存并退出？" description={draft.mode === 'exam' ? '进度保存在本机，退出后考试继续计时。' : '练习进度保存在本机，可以从真题库继续作答。'}
       onClose={() => setConfirmBack(false)}
-      footer={<><button type="button" className={btn} onClick={() => { setConfirmBack(false); onBack() }}>直接退出</button><button type="button" className={primary} onClick={() => setConfirmBack(false)}>继续作答</button></>}>
+      footer={<><button type="button" className={btn} onClick={onBack}>保存并退出</button><button type="button" className={primary} onClick={() => setConfirmBack(false)}>继续作答</button></>}>
       <p className="text-xs leading-6 text-slate-500">当前已答 {answeredCount} / {scorable.length} 题{draft.mode === 'exam' ? `，考试剩余 ${formatClock(remain)}` : ''}。{assets.length > 0 ? `已上传 ${assets.length} 份手写附件。` : ''}</p>
     </Dialog>}
   </div>
@@ -984,104 +1010,38 @@ function ChineseExamTaking({ year, nav, updateNav, onBack, onList }: {
 
 
 export default function Companion({subject,section}:{subject:'chinese'|'math';section:string}){
-  if (subject === 'math' && section === 'vocabulary') return <div className="academy-list"><MathFormulas /></div>
-  return <ChineseCompanion subject={subject} section={section} />
-}
-
-function ChineseCompanion({subject,section}:{subject:'chinese'|'math';section:string}){
-  const glossary=section==='vocabulary'
-  const [nav, setNav] = useState<NavMemory>(() => loadNavMemory())
-  const navRef = useRef(nav)
-  navRef.current = nav
-
-  const updateNav = (patch: Partial<NavMemory>) => {
-    const next = { ...navRef.current, ...patch }
-    navRef.current = next
-    saveNavMemory(patch)
-    setNav(next)
-  }
-  const updateSettings = (patch: Partial<NavMemory>) => {
-    updateNav(patch)
-    const year = navRef.current.year
-    if (year === null) return
-    const draft = loadDraft(year)
-    if (!draft || draft.stage !== 'taking') return
-    const next: ExamDraft = {
-      ...draft,
-      ...(patch.mode ? { mode: patch.mode } : {}),
-      ...(patch.scope ? { scope: patch.scope } : {}),
-      ...(patch.section ? { section: patch.section } : {}),
-    }
-    if (next.mode === 'exam' && !next.deadlineAt) next.deadlineAt = Date.now() + EXAM_DURATION_MINUTES * 60000
-    next.index = Math.min(next.index, Math.max(0, visibleQuestions(year, next.scope, next.section).length - 1))
-    saveDraft(next)
-  }
-  const restoringRef = useRef(nav.scrollTop > 0)
-  const suppressScrollRef = useRef(0)
-  useEffect(() => {
-    const pane = document.querySelector<HTMLElement>('.app-main')
-    if (!pane || nav.scrollTop <= 0) { restoringRef.current = false; return }
-    const id = requestAnimationFrame(() => {
-      pane.scrollTop = nav.scrollTop
-      window.setTimeout(() => { restoringRef.current = false }, 250)
-    })
-    return () => cancelAnimationFrame(id)
-  }, [])
-  useEffect(() => {
-    const pane = document.querySelector<HTMLElement>('.app-main')
-    if (!pane) return
-    let raf = 0
-    const onScroll = () => {
-      if (raf || restoringRef.current || Date.now() < suppressScrollRef.current) return
-      raf = requestAnimationFrame(() => { raf = 0; saveNavMemory({ scrollTop: Math.round(pane.scrollTop) }) })
-    }
-    const onNavClick = (event: MouseEvent) => {
-      const el = event.target as HTMLElement | null
-      if (el?.closest('.academy-tabs a')) {
-        suppressScrollRef.current = Date.now() + 800
-        saveNavMemory({ scrollTop: Math.round(pane.scrollTop) })
-      }
-    }
-    pane.addEventListener('scroll', onScroll, { passive: true })
-    document.addEventListener('click', onNavClick, true)
-    return () => { pane.removeEventListener('scroll', onScroll); document.removeEventListener('click', onNavClick, true); if (raf) cancelAnimationFrame(raf) }
-  }, [])
-  const resetScroll = () => {
-    const pane = document.querySelector<HTMLElement>('.app-main')
-    if (pane) pane.scrollTop = 0
-    window.scrollTo(0, 0)
-  }
-  const goList = () => { updateNav({ level: 'list', year: null, scrollTop: 0 }); resetScroll() }
-  const goOverview = (year: number) => { updateNav({ level: 'overview', year, scrollTop: 0 }); resetScroll() }
-  const goTaking = (year: number) => {
-    const draft = loadDraft(year)
-    if (draft?.stage === 'result') clearDraft(year)
-    updateNav({ level: 'taking', year, index: 0, scrollTop: 0 })
-    resetScroll()
-  }
-  const goResume = (draft: ExamDraft) => {
-    updateNav({ level: 'taking', year: draft.year, mode: draft.mode, scope: draft.scope, section: draft.section, index: 0, scrollTop: 0 })
-    resetScroll()
-  }
-
+  if (section === 'vocabulary') return subject === 'math' ? <MathFormulas /> : <ChineseVocabulary />
   if (subject === 'chinese' && section === 'lessons') return <ChineseLessons />
   if (subject === 'chinese' && section === 'practice') return <ChinesePractice />
-  if (subject === 'chinese' && section === 'vocabulary') return <ChineseVocabulary />
-  if(section==='exam' && subject==='chinese') {
-    const level = nav.year === null ? 'list' : nav.level
-    return <div className="academy-list">
-      {level === 'list' && <ChineseExamList nav={nav} onStart={year => goOverview(year)} onResume={goResume} updateSettings={updateSettings} />}
-      {level === 'overview' && nav.year !== null && <ChineseExamOverview year={nav.year} nav={nav} updateSettings={updateSettings}
-        onEnter={goTaking} onBack={goList} />}
-      {(level === 'taking' || level === 'result') && nav.year !== null && <ChineseExamTaking key={`${nav.year}-${nav.mode}-${nav.scope}-${nav.section}`}
-        year={nav.year} nav={nav} updateNav={updateNav} onBack={() => goOverview(nav.year!)} onList={goList} />}
-    </div>
-  }
+  if (subject === 'chinese' && section === 'exam') return <ChineseExams />
   if(section==='exam') return <div className="academy-list"><h2>暂无真题</h2></div>
   return <div className="academy-list">
-    <h2 className="mb-6">{glossary?(subject==='chinese'?'文言字词':'术语与公式'):'文言文阅读'}</h2>
-    {(glossary ? tables[subject] : units.chinese.steps.map((s,i)=>[String(i+1).padStart(2,'0'),s.title,s.tip+'　'+s.example])).map(([term,meaning,example],i)=>
+    <h2 className="mb-6">文言文阅读</h2>
+    {units.chinese.steps.map((s,i)=>[String(i+1).padStart(2,'0'),s.title,s.tip+'　'+s.example]).map(([term,meaning,example],i)=>
       <details key={term} open={i===0}><summary><b>{term}</b>{meaning}</summary><p>{example}</p></details>)}
     <Link className="academy-action mt-8" to={'/practice?subject='+subject}>随机练习 →</Link>
   </div>
+}
+
+function ChineseExams() {
+  // 持久化年份与偏好，进入“真题”只打开选卷页。答卷只能从继续或复盘按钮恢复。
+  const [nav, setNav] = useState<NavMemory>(() => ({ ...loadNavMemory(), level: 'list', scrollTop: 0 }))
+  const updateNav = (patch: Partial<NavMemory>) => {
+    saveNavMemory(patch)
+    setNav(previous => ({ ...previous, ...patch }))
+  }
+  const move = (patch: Partial<NavMemory>) => {
+    updateNav({ ...patch, scrollTop: 0 })
+    document.querySelector<HTMLElement>('.app-main')?.scrollTo(0, 0)
+  }
+  const goList = () => move({ level: 'list' })
+  const goOverview = (year: number, mode: ExamMode) => move({ level: 'overview', year, mode, scope: 'total', index: 0 })
+  const goResume = (draft: ExamDraft) => move({
+    level: draft.stage, year: draft.year, mode: draft.mode, scope: draft.scope, section: draft.section, index: draft.index,
+  })
+
+  if (nav.level === 'list' || !nav.year) return <ChineseExamList nav={nav} onStart={goOverview} onResume={goResume} />
+  if (nav.level === 'overview') return <ChineseExamOverview year={nav.year} nav={nav} updateSettings={updateNav}
+    onEnter={year => move({ level: 'taking', year, index: 0 })} onBack={goList} />
+  return <ChineseExamTaking year={nav.year} nav={nav} updateNav={updateNav} onBack={goList} />
 }

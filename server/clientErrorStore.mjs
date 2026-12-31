@@ -29,6 +29,7 @@ const getState = () => readStore(ERROR_FILE, state => state.schemaVersion === 1 
 const redactSecrets = (value) => String(value || '')
   .replace(/\bsk-[A-Za-z0-9_.-]{8,}\b/g, '[API_KEY_REDACTED]')
   .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[TOKEN_REDACTED]')
+  .replace(/(X-Mate-Token\s*[=:]\s*)[A-Za-z0-9._~+/=-]+/gi, '$1[TOKEN_REDACTED]')
   .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret)\s*[=:]\s*)[^\s,;]+/gi, '$1[REDACTED]')
   .replace(/(https?:\/\/[^\s?#]+)\?[^\s#]*/gi, '$1?[QUERY_REDACTED]')
 
