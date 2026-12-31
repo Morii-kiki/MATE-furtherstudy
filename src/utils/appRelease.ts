@@ -1,4 +1,5 @@
 import { APP_RELEASE } from '../data/appRelease'
+import { withShareCodePath } from './clientErrorReporter'
 
 export interface PublishedRelease {
   release: string
@@ -32,7 +33,7 @@ export function comparePublishedRelease(server: PublishedRelease): 'same' | 'dif
 }
 
 export async function fetchPublishedRelease(signal: AbortSignal): Promise<PublishedRelease> {
-  const response = await fetch('/release-info.json', { cache: 'no-store', credentials: 'omit', signal })
+  const response = await fetch(withShareCodePath('/release-info.json'), { cache: 'no-store', credentials: 'omit', signal })
   if (!response.ok) throw new Error('暂时无法获取服务器版本')
   if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('服务器尚未提供有效版本元信息')
   return parsePublishedRelease(await response.json())

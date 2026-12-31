@@ -280,7 +280,7 @@ export default function Layout({ children, navigationType: suppliedNavigationTyp
     if (getSyncStatus().phase !== 'saved' && !window.confirm('仍有未保存到服务器的记录，已保留在此账号的离线缓存。确定退出吗？')) return
     const token = getToken()
     if (token) {
-      try { await monitoredFetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }, { feature: 'user-logout' }) } catch { /* ignore */ }
+      try { await monitoredFetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'X-Mate-Token': token } }, { feature: 'user-logout' }) } catch { /* ignore */ }
     }
     clearAuth()
     setLoggedIn(false)

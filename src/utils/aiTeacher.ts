@@ -159,7 +159,7 @@ export async function askAiTeacher(channel: AiChannel, subject: AiSubject, messa
           method: 'POST',
           signal: controller.signal,
           cache: 'no-store',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Mate-Token': token },
           body: JSON.stringify({ subject, messages: history.map((message) => ({ role: message.role, text: message.text, images: message.images })) }),
         }, { feature: 'ai-official-chat' })
       } catch {

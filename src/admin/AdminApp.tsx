@@ -12,6 +12,7 @@ import AdminQuestions from './AdminQuestions'
 import AdminAiSettings from './AdminAiSettings'
 import AdminClientErrors from './AdminClientErrors'
 import AdminExamGrading from './AdminExamGrading'
+import { withShareCodePath } from '../utils/clientErrorReporter'
 import { AdminApiError, getAdminAuthStatus, getAdminSession, logoutAdmin, type AdminAuthStatus, type AdminSession } from './adminApi'
 
 const NAV = [
@@ -43,7 +44,7 @@ function AdminShell({ session, status, onLogout }: { session: AdminSession; stat
       <aside className="border-b border-slate-800 bg-[#0a1728] text-slate-300 lg:fixed lg:inset-y-0 lg:w-[258px] lg:border-b-0 lg:border-r">
         <div className="flex h-[74px] items-center justify-between border-b border-white/[0.07] px-5 lg:px-6">
           <Link to="/admin" className="flex min-w-0 items-center" aria-label="MATE 学习管理后台首页"><span className="min-w-0"><BrandLogo compact /><small className="mt-1 block text-[10px] font-medium text-slate-500">管理后台</small></span></Link>
-          <a href="/" title="返回学习端" aria-label="返回学习端" className="ml-2 rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-white/[0.06] hover:text-white">↗</a>
+          <a href={withShareCodePath('/')} title="返回学习端" aria-label="返回学习端" className="ml-2 rounded-lg px-2 py-1 text-sm text-slate-500 hover:bg-white/[0.06] hover:text-white">↗</a>
         </div>
         <nav className="flex gap-2 overflow-x-auto p-3 lg:block lg:space-y-1 lg:overflow-visible lg:px-4 lg:py-6">
           {NAV.map((item) => {

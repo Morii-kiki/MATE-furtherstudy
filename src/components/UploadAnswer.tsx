@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { compressImage } from '../utils/image'
 import { gradeImage, type GradeResult } from '../utils/grade'
 import MathPad from './MathPad'
+import { withShareCodePath } from '../utils/clientErrorReporter'
 
 export default function UploadAnswer({
   question,
@@ -151,7 +152,7 @@ export default function UploadAnswer({
                   <div className="font-semibold mb-1 text-slate-700">⚠️ 批改失败</div>
                   <div className="text-slate-600">{result.message}</div>
                   {result.error === 'MODEL_NOT_CONFIGURED' && (
-                    <a href="/settings" className="inline-block mt-2 text-blue-600 hover:underline">
+                    <a href={withShareCodePath('/settings')} className="inline-block mt-2 text-blue-600 hover:underline">
                       去设置页配置 →
                     </a>
                   )}

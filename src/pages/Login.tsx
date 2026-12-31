@@ -22,13 +22,18 @@ export default function Login({panel=false}:{panel?:boolean}) {
     }
     showError('')
     setBusy(true)
+    let res: Response | null = null
     try {
-      const res = await monitoredFetch(`/api/auth/${tab}`, {
+      res = await monitoredFetch(`/api/auth/${tab}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), password }),
       }, { feature: tab === 'login' ? 'user-login' : 'user-register' })
-      const j = await res.json()
+      const j = await res.json().catch(() => null)
+      if (!j || typeof j.ok !== 'boolean') {
+        showError(res.status === 403 ? '分享访问凭证已失效，请从完整的分享链接重新打开后再登录' : '服务器返回异常，请稍后重试')
+        return
+      }
       if (!j.ok) {
         showError(j.message || '操作失败')
         return
@@ -38,7 +43,7 @@ export default function Login({panel=false}:{panel?:boolean}) {
       setAuth(j.token, j.username, lesson?.id, new URLSearchParams(location.search).get('study'), panel)
       return
     } catch {
-      showError('无法连接云服务，请确认服务已启动')
+      showError(res?.status === 403 ? '分享访问凭证已失效，请从完整的分享链接重新打开后再登录' : '无法连接云服务，请确认服务已启动')
     } finally {
       setBusy(false)
     }
@@ -58,6 +63,7 @@ export default function Login({panel=false}:{panel?:boolean}) {
               id="login-username" autoComplete="username" autoFocus={panel}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
               placeholder="2-24 位字符"
               className={fieldClass}
             />

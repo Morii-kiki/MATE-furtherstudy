@@ -273,6 +273,9 @@ const syncStateFromEnvelope = (envelope) => ({
 
 // ---------- 认证辅助 ----------
 const readToken = (req) => {
+  // 分享部署网关会覆写 Authorization 用于自身鉴权，因此优先读取专用账号令牌头。
+  const dedicated = req.headers['x-mate-token']
+  if (typeof dedicated === 'string' && dedicated.trim()) return dedicated.trim()
   const h = req.headers.authorization || ''
   return h.startsWith('Bearer ') ? h.slice(7) : null
 }
