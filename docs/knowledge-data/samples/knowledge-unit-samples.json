@@ -1,0 +1,184 @@
+{
+  "schemaVersion": "mate-knowledge-2.0/1",
+  "generatedAt": "2026-12-31",
+  "collectedAt": "2026-12-31",
+  "owner": "成员6（公共知识库/考试与升本资料）",
+  "notes": "样例内容全部取自仓库现有数据，未新增未核实的学科结论。formula-mX-NN 是旧编号，仅作别名保留；稳定编号 MA-M*-F** 由本知识库层发放。按手册第 1 页“两科样例”，本文件给数学 2 个、英语 1 个：英语句子主干按语法单元 G1 发号（EN-G1-L01-C01），不挂题型单元。",
+  "units": [
+    {
+      "stableId": "MA-M2-L01-C01",
+      "legacyRef": {
+        "manualTriple": "M2 / math-limit-existence / CONT-01",
+        "courseId": "math-limit-existence",
+        "lessonFile": "src/data/lessonUnitsMathFoundation.ts",
+        "lessonLine": 158
+      },
+      "subject": "MA",
+      "subjectLabel": "高等数学",
+      "moduleCode": "M2",
+      "moduleTitle": "极限与连续",
+      "courseCode": "M2-L01",
+      "courseTitle": "左右极限、极限存在与连续",
+      "courseSubtitle": "M2 极限与连续 · 逼近与接得上",
+      "knowledgeCode": "CONT-01",
+      "title": "极限存在与左右极限",
+      "objective": "能用左右极限判断极限是否存在，理解极限值与函数值的区别。",
+      "prerequisites": [
+        "会化简分式与消去零因子",
+        "理解“无限靠近”的含义"
+      ],
+      "sort": 2101,
+      "published": false,
+      "version": "1.0.0",
+      "reviewStatus": "待核",
+      "estimatedMinutes": 18,
+      "formulas": [
+        {
+          "stableId": "MA-M2-F01",
+          "legacyId": "formula-m2-15",
+          "title": "极限存在与左右极限",
+          "expression": "lim(x→a) f(x) = A ⇔ lim(x→a⁻) f(x) = lim(x→a⁺) f(x) = A",
+          "topic": "math-limit"
+        },
+        {
+          "stableId": "MA-M2-F02",
+          "legacyId": "formula-m2-16",
+          "title": "连续与间断点分类",
+          "expression": "f 在 a 连续 ⇔ lim(x→a) f(x) = f(a)；第一类间断：左右极限均存在（可去/跳跃）；第二类间断：至少一侧极限不存在",
+          "topic": "math-limit"
+        }
+      ],
+      "scenes": [
+        { "order": 1, "sceneId": "math-limit-existence-scene-0", "title": "从左右两侧分别靠近" },
+        { "order": 2, "sceneId": "math-limit-existence-scene-1", "title": "空心点不妨碍极限存在" },
+        { "order": 3, "sceneId": "math-limit-existence-scene-2", "title": "连续要同时满足三个条件" },
+        { "order": 4, "sceneId": "math-limit-existence-scene-3", "title": "分清第一类与第二类间断" }
+      ],
+      "practice": {
+        "independentCount": 6,
+        "reviewCount": 12,
+        "idPattern": "MA-M2-L01-C01-P{01..18}",
+        "legacyIdPattern": "math-limit-existence-independent-{1..6} / math-limit-existence-review-{1..12}"
+      },
+      "handoff": {
+        "member3Catalog": "挂在 数学 → M2 极限与连续 → 课程序号 M2-L01",
+        "member4Formula": "公式页用 MA-M2-F01 建立关联，legacyId formula-m2-15 用于回填现有 mathFormulas.ts",
+        "member5Course": "制课引用本单元 stableId 与 4 个 sceneId，练习按 P01–P18 取"
+      }
+    },
+    {
+      "stableId": "MA-M3-L01-C01",
+      "legacyRef": {
+        "manualTriple": "M3 / math-derivative-meaning / CONT-01",
+        "courseId": "math-derivative-meaning",
+        "lessonFile": "src/data/lessonUnits.ts",
+        "lessonLine": 267
+      },
+      "subject": "MA",
+      "subjectLabel": "高等数学",
+      "moduleCode": "M3",
+      "moduleTitle": "导数与微分",
+      "courseCode": "M3-L01",
+      "courseTitle": "导数的意义：割线怎样变成切线",
+      "courseSubtitle": "微分学入门 · 瞬时变化率",
+      "knowledgeCode": "CONT-01",
+      "title": "导数定义与切线斜率",
+      "objective": "能把平均变化率与某一点的导数区分开，并用差商求简单函数的切线斜率。",
+      "prerequisites": [
+        "认识函数图像与斜率",
+        "理解 h 趋近于 0 的极限含义"
+      ],
+      "sort": 3101,
+      "published": false,
+      "version": "1.0.0",
+      "reviewStatus": "待核",
+      "estimatedMinutes": 18,
+      "formulas": [
+        {
+          "stableId": "MA-M3-F01",
+          "legacyId": "formula-m3-23",
+          "title": "导数定义与可导条件",
+          "expression": "f′(a) = lim(h→0) [f(a + h) − f(a)] / h；可导 ⇔ 左导数 = 右导数；可导 ⇒ 连续，连续不一定可导",
+          "topic": "math-derivative"
+        }
+      ],
+      "scenes": [
+        { "order": 1, "sceneId": "math-derivative-scene-0", "title": "先看两点之间的平均变化" },
+        { "order": 2, "sceneId": "math-derivative-scene-1", "title": "约去 h 之前，先记住 h≠0" },
+        { "order": 3, "sceneId": "math-derivative-scene-2", "title": "让第二点趋近，而不是令 h 直接等于 0" },
+        { "order": 4, "sceneId": "math-derivative-scene-3", "title": "把方法迁移到新位置" }
+      ],
+      "practice": {
+        "independentCount": 6,
+        "reviewCount": 12,
+        "idPattern": "MA-M3-L01-C01-P{01..18}",
+        "legacyIdPattern": "math-derivative-independent-{1..6} / math-derivative-review-{1..12}"
+      },
+      "handoff": {
+        "member3Catalog": "挂在 数学 → M3 导数与微分 → 课程序号 M3-L01",
+        "member4Formula": "公式页用 MA-M3-F01 建立关联，legacyId formula-m3-23",
+        "member5Course": "制课引用本单元 stableId 与 4 个 sceneId；本课在 scenes 里未带公式与示意图字段，制课需自行补视觉脚本"
+      },
+      "knownGaps": [
+        "本课 4 个 scene 的 visual.data 为空（无 formula/chart），与 M2 课不同；制课或公式页若要配图需先补数据。"
+      ]
+    },
+    {
+      "stableId": "EN-G1-L01-C01",
+      "legacyRef": {
+        "manualTriple": "G1 / english-sentence-core / CONT-01",
+        "courseId": "english-sentence-core",
+        "lessonFile": "src/data/lessonUnits.ts",
+        "lessonLine": 467
+      },
+      "subject": "EN",
+      "subjectLabel": "英语",
+      "moduleCode": "G1",
+      "moduleTitle": "语法·句子主干",
+      "moduleKind": "grammar",
+      "courseCode": "G1-L01",
+      "courseTitle": "英语句子主干：先找谁做了什么",
+      "courseSubtitle": "英语补桥 · 阅读前的句法工具",
+      "knowledgeCode": "CONT-01",
+      "title": "句子主干：折叠修饰，找主语与谓语",
+      "objective": "能暂时移开修饰部分，找出主句主语、谓语与核心意思。",
+      "prerequisites": [
+        "认识常见名词和动词",
+        "知道主语通常说明“谁或什么”"
+      ],
+      "sort": 21101,
+      "published": false,
+      "version": "1.0.0",
+      "reviewStatus": "待核",
+      "estimatedMinutes": 14,
+      "formulas": [],
+      "scenes": [
+        { "order": 1, "sceneId": "english-syntax-scene-0", "title": "先读全句，不急着逐词翻译" },
+        { "order": 2, "sceneId": "english-syntax-scene-1", "title": "把修饰部分暂时折叠" },
+        { "order": 3, "sceneId": "english-syntax-scene-2", "title": "看见主句骨架" },
+        { "order": 4, "sceneId": "english-syntax-scene-3", "title": "分步例题：换一句再找" }
+      ],
+      "sceneCheckpoints": [
+        { "sceneId": "english-syntax-scene-1", "checkpointId": "english-syntax-check-modifier", "prompt": "例句中 who joined the club yesterday 补充说明谁？", "answer": "The students" },
+        { "sceneId": "english-syntax-scene-2", "checkpointId": "english-syntax-check-verb", "prompt": "The students who joined the club yesterday prepared a short presentation. 哪个是主句谓语？", "answer": "prepared" }
+      ],
+      "practice": {
+        "independentCount": 6,
+        "reviewCount": 12,
+        "totalCount": 18,
+        "idPattern": "EN-G1-L01-C01-P{01..18}",
+        "legacyIdPattern": "english-syntax-independent-{1..6} / english-syntax-review-{1..12}",
+        "note": "手册第 3 页的“每课 20 条、合计 280 条”只针对高数 14 课，英语课不在此口径内，暂按现状 18 条登记。"
+      },
+      "handoff": {
+        "member3Catalog": "挂在 英语 → 语法 G1（句子主干）→ 课程序号 G1-L01；不要挂到题型单元 T1 阅读下",
+        "member4Formula": "英语无公式，公式页不要为本单元建卡；本课在公式页只作为“回看讲解”的落点",
+        "member5Course": "制课引用 stableId EN-G1-L01-C01 + 4 个 sceneId，练习按 P01–P18 取；本课已有成片 mp4（public/lesson-videos/051/english-sentence-core.mp4）"
+      },
+      "knownGaps": [
+        "本课是试点课，没有考纲条目逐条支撑，reviewStatus 保持“待核”；转“已核实”需先补考纲覆盖记录。",
+        "语法 G2–G7 尚未建课（手册只提到后续补时态、从句等），本表不预先占号。"
+      ]
+    }
+  ]
+}

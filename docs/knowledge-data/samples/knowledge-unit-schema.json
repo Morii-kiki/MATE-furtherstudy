@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mate-knowledge-unit/1",
+  "title": "MATE 2.0 公共知识库知识点单元",
+  "type": "object",
+  "required": ["stableId", "subject", "moduleCode", "courseCode", "knowledgeCode", "title", "prerequisites", "sort", "published", "version", "reviewStatus"],
+  "properties": {
+    "stableId": { "type": "string", "pattern": "^(MA|EN|CN)-[A-Z0-9]{2,3}-L[0-9]{2}-C[0-9]{2}$", "description": "稳定编号，一经发布不可修改、不可复用" },
+    "subject": { "enum": ["MA", "EN", "CN"], "description": "学科码：MA 高等数学 / EN 英语 / CN 大学语文" },
+    "subjectLabel": { "type": "string" },
+    "moduleCode": { "type": "string", "description": "数学为 M0–M9；英语语法为 G1–G7、英语题型为 T1–T8；语文暂不下发模块号" },
+    "moduleTitle": { "type": "string" },
+    "moduleKind": { "enum": ["module", "grammar", "question-type"], "description": "单元性质：module 知识点模块 / grammar 语法单元 / question-type 题型单元" },
+    "legacyRef": {
+      "type": "object",
+      "description": "回链到手册三元组与仓库源文件，便于成员 3/4/5 反查",
+      "properties": {
+        "manualTriple": { "type": "string", "description": "手册写法，如 M2 / math-limit-existence / CONT-01" },
+        "courseId": { "type": "string" },
+        "lessonFile": { "type": "string", "description": "该课所在的源文件路径" },
+        "lessonLine": { "type": "integer", "description": "课程定义起始行号，便于定位" }
+      }
+    },
+    "courseTitle": { "type": "string", "description": "课程标题，原样取自源数据" },
+    "courseSubtitle": { "type": "string", "description": "课程副标题，原样取自源数据" },
+    "courseCode": { "type": "string", "pattern": "^[A-Z0-9]{2,3}-L[0-9]{2}$", "description": "模块内课程序号，如 M2-L01" },
+    "courseId": { "type": "string", "description": "现有 lesson id，作为载体键保留" },
+    "knowledgeCode": { "type": "string", "pattern": "^CONT-[0-9]{2}$" },
+    "title": { "type": "string" },
+    "objective": { "type": "string" },
+    "prerequisites": { "type": "array", "items": { "type": "string" }, "description": "前置知识，用可判断的陈述句，不写“掌握基础”这类空话" },
+    "sort": { "type": "integer", "minimum": 0, "description": "学科基址 + 模块×1000 + 课程序号×100 + 知识点序号；数学基址 0、英语语法 20000、英语题型 30000、语文 40000" },
+    "published": { "type": "boolean", "description": "默认 false；未复核不允许置 true" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "reviewStatus": { "enum": ["已核实", "部分覆盖", "待核", "缺项", "冲突"] },
+    "estimatedMinutes": { "type": "integer" },
+    "formulas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stableId", "title"],
+        "properties": {
+          "stableId": { "type": "string", "pattern": "^MA-M[0-9]-F[0-9]{2}$" },
+          "legacyId": { "type": "string", "description": "旧 formula-mX-NN，仅作回填别名" },
+          "title": { "type": "string" },
+          "expression": { "type": "string" },
+          "topic": { "type": "string" }
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["order", "sceneId", "title"],
+        "properties": { "order": { "type": "integer" }, "sceneId": { "type": "string" }, "title": { "type": "string" } }
+      }
+    },
+    "sceneCheckpoints": {
+      "type": "array",
+      "description": "讲授步内嵌的即时检查点，沿用现有数据，不新造提问",
+      "items": {
+        "type": "object",
+        "required": ["sceneId", "checkpointId", "prompt", "answer"],
+        "properties": {
+          "sceneId": { "type": "string" },
+          "checkpointId": { "type": "string" },
+          "prompt": { "type": "string" },
+          "answer": { "type": "string" }
+        }
+      }
+    },
+    "practice": {
+      "type": "object",
+      "properties": {
+        "independentCount": { "type": "integer" },
+        "reviewCount": { "type": "integer" },
+        "totalCount": { "type": "integer", "description": "本轮口径：数学每课 20 条（P01–P06 独立 + P07–P20 复习），英语暂按现状 18 条" },
+        "idPattern": { "type": "string" },
+        "legacyIdPattern": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
+    "handoff": { "type": "object", "description": "给成员3/4/5 的对接说明，不影响数据语义" },
+    "knownGaps": { "type": "array", "items": { "type": "string" }, "description": "已知缺口，不得用猜测补齐" }
+  },
+  "additionalProperties": false
+}
