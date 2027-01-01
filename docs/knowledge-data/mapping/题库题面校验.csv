@@ -1,0 +1,87 @@
+﻿序号,原卷题号,题目ID,题型,题库题面,卷面文本层窗口,归一化相似度,差异类型,缺陷标注,建议,核对状态
+1,1,hist-en-2025-q01,single,Generative AI i s .,Generative AI i s .,1.000,一致（卷面文本层自身有噪声）,单词被空格切断（如 i s）；标点前多空格,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+2,2,hist-en-2025-q02,single,How much did it cost Open Al to develop its latest Chat GPT model?,How much did it cost Open Al to develop its latest Chat GPT model?,1.000,一致（卷面文本层自身有噪声）,Al/AI 误识（l 与 I）；专名内多空格（Chat GPT）,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+3,3,hist-en-2025-q03,single,What might be implied in the experts' words in Para. 4?,What might be implied in the experts' words in Para. 4?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+4,4,hist-en-2025-q04,single,Which of the following is NOT a type of software in the passage?,Which of the following is NOT a type of software in the passage?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+5,5,hist-en-2025-q05,single,Which of the following might be the best title for the passage?,Which of the following might be the best title for the passage?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+6,6,hist-en-2025-q06,single,"What does the underlined word "" delay-free "" in Pars. I probably mean?","What does the underlined word "" delay-free "" in Pars. I probably mean?",1.000,一致（卷面文本层自身有噪声）,引号内侧多空格；数字 1 误识为 I（Pars. I）,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+7,7,hist-en-2025-q07,single,Which city was Austin's favorite during his train travel?,Which city was Austin's favorite during his train travel?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+8,8,hist-en-2025-q08,single,What can we learn from Para.3 ?,What can we learn from Para.3 ?,1.000,一致（卷面文本层自身有噪声）,标点前多空格,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+9,9,hist-en-2025-q09,single,What was one of the benefits Austin got from the train travel?,What was one of the benefits Austin got from the train travel?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+10,10,hist-en-2025-q10,single,Which of the following is NOT true about Ashley and Austin?,Which of the following is NOT true about Ashley and Austin?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+11,11,hist-en-2025-q11,single,Olsen's father asked his daughters whether they would like to .,Olsen's father asked his daughters whether they would like to .,1.000,一致（卷面文本层自身有噪声）,标点前多空格；空位下划线丢失（题干直接以句号收尾）,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+12,12,hist-en-2025-q12,single,It's a proud tradition for people in Greenland to use sled dogs for .,It's a proud tradition for people in Greenland to use sled dogs for .,1.000,一致（卷面文本层自身有噪声）,标点前多空格；空位下划线丢失（题干直接以句号收尾）,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+13,13,hist-en-2025-q13,single,Why has the number of sled dogs been cut in half over the last 20 years?,Why has the number of sled dogs been cut in half over the last 20 years?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+14,14,hist-en-2025-q14,single,What did Olsen consider doing in order to keep the tradition alive?,What did Olsen consider doing in order to keep the tradition alive?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+15,15,hist-en-2025-q15,single,"The underlined word "" mushers "" in para.4 means people who .","The underlined word "" mushers "" in para.4 means people who .",1.000,一致（卷面文本层自身有噪声）,引号内侧多空格；标点前多空格；空位下划线丢失（题干直接以句号收尾）,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+16,16,hist-en-2025-q16,single,"What does the underlined word ""counterparts"" in Para. 1 refer to?","What does the underlined word ""counterparts"" in Para. 1 refer to?",1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+17,17,hist-en-2025-q17,single,"How can older animals help younger ones with their "" wisdom' according to Para. 2?","How can older animals help younger ones with their "" wisdom' according to Para. 2?",1.000,一致（卷面文本层自身有噪声）,引号内侧多空格；引号不配对,题库忠实照抄了文本层，但文本层本身有 OCR 缺陷，需翻原卷图片修正题干,待核（需翻原卷图片）
+18,18,hist-en-2025-q18,single,What is Coulson's attitude towards the review according to Para.3?,What is Coulson's attitude towards the review according to Para.3?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+19,19,hist-en-2025-q19,single,What is recommended by the authors of the review in Para. 4?,What is recommended by the authors of the review in Para. 4?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+20,20,hist-en-2025-q20,single,What is the passage mainly about?,What is the passage mainly about?,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+21,21,hist-en-2025-q21,single,为第 21 空选择最合适的段落主题句。,为第 21 空选择最合适的段落主题句。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+22,22,hist-en-2025-q22,single,为第 22 空选择最合适的段落主题句。,为第 22 空选择最合适的段落主题句。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+23,23,hist-en-2025-q23,single,为第 23 空选择最合适的段落主题句。,为第 23 空选择最合适的段落主题句。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+24,24,hist-en-2025-q24,single,为第 24 空选择最合适的段落主题句。,为第 24 空选择最合适的段落主题句。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+25,25,hist-en-2025-q25,single,为第 25 空选择最合适的段落主题句。,为第 25 空选择最合适的段落主题句。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+26,26,hist-en-2025-q26,single,从词库中选择填入第 26 空的最佳单词。每个单词限用一次。,从词库中选择填入第 26 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+27,27,hist-en-2025-q27,single,从词库中选择填入第 27 空的最佳单词。每个单词限用一次。,从词库中选择填入第 27 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+28,28,hist-en-2025-q28,single,从词库中选择填入第 28 空的最佳单词。每个单词限用一次。,从词库中选择填入第 28 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+29,29,hist-en-2025-q29,single,从词库中选择填入第 29 空的最佳单词。每个单词限用一次。,从词库中选择填入第 29 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+30,30,hist-en-2025-q30,single,从词库中选择填入第 30 空的最佳单词。每个单词限用一次。,从词库中选择填入第 30 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+31,31,hist-en-2025-q31,single,从词库中选择填入第 31 空的最佳单词。每个单词限用一次。,从词库中选择填入第 31 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+32,32,hist-en-2025-q32,single,从词库中选择填入第 32 空的最佳单词。每个单词限用一次。,从词库中选择填入第 32 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+33,33,hist-en-2025-q33,single,从词库中选择填入第 33 空的最佳单词。每个单词限用一次。,从词库中选择填入第 33 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+34,34,hist-en-2025-q34,single,从词库中选择填入第 34 空的最佳单词。每个单词限用一次。,从词库中选择填入第 34 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+35,35,hist-en-2025-q35,single,从词库中选择填入第 35 空的最佳单词。每个单词限用一次。,从词库中选择填入第 35 空的最佳单词。每个单词限用一次。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+36,36,hist-en-2025-q36,single,选择填入第 36 空的最佳选项。,选择填入第 36 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+37,37,hist-en-2025-q37,single,选择填入第 37 空的最佳选项。,选择填入第 37 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+38,38,hist-en-2025-q38,single,选择填入第 38 空的最佳选项。,选择填入第 38 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+39,39,hist-en-2025-q39,single,选择填入第 39 空的最佳选项。,选择填入第 39 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+40,40,hist-en-2025-q40,single,选择填入第 40 空的最佳选项。,选择填入第 40 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+41,41,hist-en-2025-q41,single,选择填入第 41 空的最佳选项。,选择填入第 41 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+42,42,hist-en-2025-q42,single,选择填入第 42 空的最佳选项。,选择填入第 42 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+43,43,hist-en-2025-q43,single,选择填入第 43 空的最佳选项。,选择填入第 43 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+44,44,hist-en-2025-q44,single,选择填入第 44 空的最佳选项。,选择填入第 44 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+45,45,hist-en-2025-q45,single,选择填入第 45 空的最佳选项。,选择填入第 45 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+46,46,hist-en-2025-q46,single,选择填入第 46 空的最佳选项。,选择填入第 46 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+47,47,hist-en-2025-q47,single,选择填入第 47 空的最佳选项。,选择填入第 47 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+48,48,hist-en-2025-q48,single,选择填入第 48 空的最佳选项。,选择填入第 48 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+49,49,hist-en-2025-q49,single,选择填入第 49 空的最佳选项。,选择填入第 49 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+50,50,hist-en-2025-q50,single,选择填入第 50 空的最佳选项。,选择填入第 50 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+51,51,hist-en-2025-q51,single,选择填入第 51 空的最佳选项。,选择填入第 51 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+52,52,hist-en-2025-q52,single,选择填入第 52 空的最佳选项。,选择填入第 52 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+53,53,hist-en-2025-q53,single,选择填入第 53 空的最佳选项。,选择填入第 53 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+54,54,hist-en-2025-q54,single,选择填入第 54 空的最佳选项。,选择填入第 54 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+55,55,hist-en-2025-q55,single,选择填入第 55 空的最佳选项。,选择填入第 55 空的最佳选项。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+56,56,hist-en-2025-q56,blank,"What were the participants required to do in the University of Kansas study?
+（不超过 10 个单词）",What were the participants required to do in the University of Kansas study? （不超过 10 个单词）,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+57,57,hist-en-2025-q57,blank,"One research has suggested that blood pressure doesn’t rise when people _____.
+（不超过 10 个单词）",One research has suggested that blood pressure doesn’t rise when people _____. （不超过 10 个单 词）,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+58,58,hist-en-2025-q58,blank,"Why can a smile improve immune function?
+（不超过 10 个单词）",Why can a smile improve immune function? （不超过 10 个单词）,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+59,59,hist-en-2025-q59,blank,"What was the finding of the 2022 study?
+（不超过 10 个单词）",What was the finding of the 2022 study? （不超过 10 个单词）,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+60,60,hist-en-2025-q60,blank,"How can you make smiling your second nature?
+（不超过 10 个单词）",How can you make smiling your second nature? （不超过 10 个单词）,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+61,61,hist-en-2025-q61,blank,Art is great because it _____（让你认识自己）.,Art is great because it _____（让你认识自己）.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+62,62,hist-en-2025-q62,blank,A wetland is an area where the land _____（大多数时候被水覆盖）.,A wetland is an area where the land _____（大多数时候被水覆盖）.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+63,63,hist-en-2025-q63,blank,_____（帮助他人）benefits the one who helps.,_____（帮助他人）benefits the one who helps.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+64,64,hist-en-2025-q64,blank,There can be lots of new things that _____（发生在你的生活中）.,There can be lots of new things that _____（发生在你的生活中）.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+65,65,hist-en-2025-q65,blank,Dogs are _____（不仅可爱）but also very smart.,Dogs are _____（不仅可爱）but also very smart.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+66,66,hist-en-2025-q66,blank,"将下列句子译成中文：
+They could not make public speeches.",将下列句子译成中文： They could not make public speeches.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+67,67,hist-en-2025-q67,blank,"将下列句子译成中文：
+Most women were full-time mothers and wives.",将下列句子译成中文： Most women were full-time mothers and wives.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+68,68,hist-en-2025-q68,blank,"将下列句子译成中文：
+They worked to improve the lives of the poor.",将下列句子译成中文： They worked to improve the lives of the poor.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+69,69,hist-en-2025-q69,blank,"将下列句子译成中文：
+They pursued professions in fields that interested them.",将下列句子译成中文： They pursued professions in fields that interested them.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+70,70,hist-en-2025-q70,blank,"将下列句子译成中文：
+Women are the leaders of major companies and organizations.",将下列句子译成中文： Women are the leaders of major companies and organizations.,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）
+71,71,hist-en-2025-qwriting,blank,"My View on the Fairness of Timed Tests
+
+请在 30 分钟内写一篇约 120 词的作文：
+1. 有人认为限时考试公平，所有学生面对同等挑战与压力；
+2. 有人认为限时考试不够公平，部分学生无法发挥正常水平；
+3. 阐述你的观点与理由。",My View on the Fairness of Timed Tests 请在 30 分钟内写一篇约 120 词的作文： 1. 有人认为限时考 试公平，所有学生面对同等挑战与压力； 2. 有人认为限时考试不够公平，部分学生无法发挥正常水平； 3. 阐述你 的观点与理由。,1.000,一致,,题库题面与卷面逐字一致，无需处理,待核（需翻原卷图片）

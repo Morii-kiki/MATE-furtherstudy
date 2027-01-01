@@ -1,0 +1,12 @@
+模块,对外正式名,仓库现用名,考纲权重,仓库课数,手册课数,课数差异,仓库公式数,手册公式数,公式数差异,公式旧序号区间,仓库练习条目,手册练习条目,练习差额,课程ID,命名处理
+M0,基础代数·先修,零基础补桥,先修基础,1,1,一致,8,8,一致,formula01–08,18,20,2,math-algebra-bridge,对外改用手册名「基础代数·先修」；代码内 MATH_MODULE_INFO.M0 仍是「零基础补桥」，成员 3 改文案以本列为准
+M1,函数,函数,考纲基础,2,2,一致,6,6,一致,formula09–14,36,40,4,math-domain-constraints；math-function-composite,同名，无需改
+M2,极限与连续,极限与连续,约 20%,2,2,一致,8,8,一致,formula15–22,36,40,4,math-limit-existence；math-limit-computation,同名，无需改
+M3,导数与微分,导数与微分,微分学约 30%,2,2,一致,8,8,一致,formula23–30,36,40,4,math-derivative-meaning；math-derivative-rules,同名，无需改
+M4,导数应用,导数应用,高频综合,2,2,一致,7,7,一致,formula31–37,36,40,4,math-lhopital-mean；math-monotonic-extrema,同名，无需改
+M5,不定积分,不定积分,积分学约 30%,1,1,一致,7,7,一致,formula38–44,18,20,2,math-indefinite-integral,同名，无需改
+M6,定积分与应用,定积分与应用,高频计算,1,1,一致,8,8,一致,formula45–52,18,20,2,math-definite-integral,同名，无需改
+M7,级数,级数,约 15%,1,1,一致,5,5,一致,formula53–57,18,20,2,math-series,同名，无需改
+M8,常微分方程,常微分方程,约 15%,1,1,一致,6,6,一致,formula58–63,18,20,2,math-ode,同名，无需改
+M9,向量与空间解析几何,向量与空间解析几何,约 5%,1,1,一致,9,9,一致,formula64–72,18,20,2,math-vector-geometry,同名，无需改
+合计,—,—,—,14,14,一致,72,72,一致,formula01–72,252,280,28,14 门,手册第 3 页 280 条 = 14 课 × 20 条；仓库当前 252 条，缺 28 条见《练习缺口清单.csv》

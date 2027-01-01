@@ -1,0 +1,11 @@
+单元类型,单元号,单元名,依据,是否已建课,课程ID,课程序号,已发知识点号,说明
+语法,G1,语法·句子主干,现有试点课 english-sentence-core（lessonUnits.ts:467）,是,english-sentence-core,G1-L01,EN-G1-L01-C01,本轮手册的英语学习示例「句子主干」放在这里，不挂题型单元
+语法,G2–G7,（课名待定）,手册第 7 页只说“后续补时态、从句等小课”，未给清单,否,—,—,不发号,预留给语法单元，本轮不指定课名、不发放知识点号，避免猜配
+题型,T1,阅读理解,englishPaperStructure.ts:37 第 1–20 题,否,english-reading-evidence（阅读方法试点课，建议挂此单元）,T1-L01（建议，未发号）,不发号,题型单元用于真题编号与错因归类，不单独建课；阅读证据定位课建议归到 T1
+题型,T2,七选五,englishPaperStructure.ts:38 第 21–25 题,否,—,—,不发号,题型单元，不建课
+题型,T3,选词填空,englishPaperStructure.ts:39 第 26–35 题,否,—,—,不发号,题型单元，不建课
+题型,T4,完形填空,englishPaperStructure.ts:40 第 36–55 题,否,—,—,不发号,题型单元，不建课
+题型,T5,简短回答,englishPaperStructure.ts:41 第 56–60 题,否,—,—,不发号,题型单元，不建课
+题型,T6,中译英,englishPaperStructure.ts:45 第 61–65 题,否,—,—,不发号,题型单元，不建课
+题型,T7,英译中,englishPaperStructure.ts:46 第 66–70 题,否,—,—,不发号,题型单元，不建课
+题型,T8,写作,englishPaperStructure.ts:47 第 71 题,否,—,—,不发号,题型单元，不建课
