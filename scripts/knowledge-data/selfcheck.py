@@ -41,11 +41,10 @@ expected_rows = {
     "ledger/control-lines.csv": 25,
     "ledger/english-syllabus-map.csv": 9,
     "ledger/english-papers-source.csv": 14,
-    "ledger/chinese-papers-source.csv": 6,
     "ledger/papers-english-missing.csv": 14,
-    "ledger/papers.csv": 24,
+    "ledger/papers.csv": 12,
     "ledger/plan-summary.csv": 27,
-    "ledger/sources.csv": 15,
+    "ledger/sources.csv": 13,
     "ledger/syllabus-map.csv": 62,
     "mapping/lesson-formula-map.csv": 14,
     "mapping/module-map.csv": 11,
@@ -180,13 +179,6 @@ row2025 = [row for row in en_src if row["年份"] == "2025"][0]
 check("英语 2025 判为水印件不可用",
       "库课" in row2025["水印情况"] and row2025["可用性判定"] == "不可入公共仓库")
 
-cn_src = list(csv.DictReader(open(os.path.join(BASE, "ledger", "chinese-papers-source.csv"), encoding="utf-8-sig")))
-check("语文题源 6 套", len(cn_src) == 6, str(len(cn_src)))
-kuke_years = sorted(row["年份"] for row in cn_src if "库课" in row["现有文件水印"])
-check("语文题源 4 套带库课水印", kuke_years == ["2020", "2021", "2022", "2024"], str(kuke_years))
-check("语文题源 2023/2025 非水印件但标整理版",
-      all("整理" in row["现有文件水印"] for row in cn_src if row["年份"] in ("2023", "2025")))
-
 gaps_now = list(csv.DictReader(open(os.path.join(BASE, "mapping", "练习缺口清单.csv"), encoding="utf-8-sig")))
 check("缺口统一写『暂时缺题』", {row["状态"] for row in gaps_now} == {"暂时缺题"},
       str({row["状态"] for row in gaps_now}))
@@ -196,35 +188,24 @@ check("英语卷面缺项统一写『卷面暂缺』", all("卷面暂缺" in row
 placeholder_doc = open(os.path.join(BASE, "catalog", "04-缺失占位与题源边界.md"), encoding="utf-8").read()
 check("占位口径文档含三种文案",
       all(k in placeholder_doc for k in ("暂时缺题", "卷面暂缺", "暂未采集")))
-check("占位口径文档写明语文题目编号样例", "CN-P2021-Q13" in placeholder_doc)
+check("占位口径文档写明转录版边界", "转录版 + 来源 + 采集日" in placeholder_doc)
 
-# 9. 本地自有件水印台账
+# 9. 本地自有件水印台账（仅高数与英语）
 local = list(csv.DictReader(open(os.path.join(BASE, "ledger", "local-papers-watermark.csv"), encoding="utf-8-sig")))
-check("本地水印台账 44 份", len(local) == 44, str(len(local)))
-clean_rows = [row for row in local if row["水印判定"].startswith("无")]
-check("本地水印台账 无可见水印 40 份", len(clean_rows) == 40, str(len(clean_rows)))
-kuke_rows = [row for row in local if row["水印判定"].startswith("有")]
-check("本地水印台账 有水印仅语文 2020/2021/2022/2024",
-      sorted((row["学科"], row["年份"]) for row in kuke_rows) == [("语文", "2020"), ("语文", "2021"), ("语文", "2022"), ("语文", "2024")],
-      str(sorted((row["学科"], row["年份"]) for row in kuke_rows)))
+check("本地水印台账 20 份", len(local) == 20, str(len(local)))
+check("本地水印台账无语文行", all(row["学科"] != "语文" for row in local))
+check("本地水印台账全部无可见水印", all(row["水印判定"].startswith("无") for row in local))
 en_papers = [row for row in local if row["学科"] == "英语" and row["文件位置"] == "旧目录" and "答案" not in row["文件"]]
 check("英语自有原卷 6 套", len(en_papers) == 6, str(len(en_papers)))
 check("英语自有原卷 0 图片页", all(row["图片页"] == "0" for row in en_papers), str([row["图片页"] for row in en_papers]))
 check("英语自有原卷全部无可见水印", all(row["水印判定"].startswith("无") for row in en_papers))
-cn_dl = [row for row in local if row["学科"] == "语文" and row["文件位置"] == "下载目录"]
-check("下载目录语文 10 份", len(cn_dl) == 10, str(len(cn_dl)))
-check("下载目录语文全部无可见水印", all(row["水印判定"].startswith("无") for row in cn_dl))
-row2026 = [row for row in local if row["学科"] == "语文" and row["年份"] == "2026"]
-check("本地有 2026 语文卷", len(row2026) == 1 and row2026[0]["页数"] == "14", str(row2026[:1]))
-cn_old = [row for row in local if row["学科"] == "语文" and row["文件位置"] == "旧目录"]
-check("旧目录语文 2012–2019 八套", sorted(row["年份"] for row in cn_old) == [str(y) for y in range(2012, 2020)],
-      str(sorted(row["年份"] for row in cn_old)))
 
 # 10. 对方交付题库的来源核对
 seed_rows = list(csv.DictReader(open(os.path.join(BASE, "ledger", "question-seed-source.csv"), encoding="utf-8-sig")))
-check("题库来源台账 11 个分组", len(seed_rows) == 11, str(len(seed_rows)))
-check("题库来源合计 375 条", sum(int(row["题目条数"]) for row in seed_rows) == 375,
+check("题库来源台账 10 个分组", len(seed_rows) == 10, str(len(seed_rows)))
+check("题库来源数英合计 321 条", sum(int(row["题目条数"]) for row in seed_rows) == 321,
       str(sum(int(row["题目条数"]) for row in seed_rows)))
+check("题库来源台账无语文行", all(row["学科"] != "chinese" for row in seed_rows))
 seed = json.load(open(os.path.join("server", "question-seed.json"), encoding="utf-8"))
 check("题库实际条数与 count 一致", seed.get("count") == len(seed["questions"]), str(len(seed["questions"])))
 en_hist = [row for row in seed_rows if row["source 字段"] == "historical" and row["学科"] == "english"][0]
@@ -233,7 +214,6 @@ check("英语真题 71 条且卷面缺失", en_hist["题目条数"] == "71" and 
 math_hist = [row for row in seed_rows if row["source 字段"] == "historical" and row["学科"] == "math"]
 check("数学真题 6 套 × 26", sorted(int(row["题目条数"]) for row in math_hist) == [26] * 6, str(len(math_hist)))
 check("数学真题卷面全部在仓库", all(row["卷面文件在仓库"] == "是" for row in math_hist))
-check("语文 54 条为自编模拟", [row for row in seed_rows if row["学科"] == "chinese"][0]["来源性质"] == "自编原创模拟")
 check("外部重编仅 8 条", sum(int(row["题目条数"]) for row in seed_rows if row["source 字段"] == "third-party") == 8)
 check("题库台账不含机构水印件引用",
       not any("库课" in row["卷面水印判定"] for row in seed_rows),
@@ -262,8 +242,8 @@ for rel in ["catalog/01-编号规范.md", "catalog/02-字段说明.md", "catalog
             "ledger/plan-summary.csv", "ledger/control-lines.csv", "ledger/papers.csv",
             "ledger/papers-english-missing.csv", "ledger/sources.csv",
             "ledger/syllabus-map.csv", "ledger/english-syllabus-map.csv",
-            "ledger/english-papers-source.csv", "ledger/chinese-papers-source.csv",
-            "ledger/local-papers-watermark.csv", "ledger/本地无水印试卷盘点.md",
+            "ledger/english-papers-source.csv",
+            "ledger/local-papers-watermark.csv",
             "ledger/question-seed-source.csv", "ledger/题库来源核对.md",
             "mapping/formula-source-check.csv", "mapping/题库题面校验.csv",
             "reports/校验报告.md", "reports/考纲覆盖与公式核源.md", "reports/变更日志.md",
@@ -272,17 +252,14 @@ for rel in ["catalog/01-编号规范.md", "catalog/02-字段说明.md", "catalog
             "sources/SOURCES.md"]:
     check(f"存在 {rel}", os.path.exists(os.path.join(BASE, rel)))
 
-local_doc = open(os.path.join(BASE, "ledger", "本地无水印试卷盘点.md"), encoding="utf-8").read()
-check("水印盘点文档含 W-10～W-13", all(f"W-{n}" in local_doc for n in (10, 11, 12, 13)))
-check("水印盘点文档强调无水印≠官方", "无水印 ≠ 官方" in local_doc)
-check("水印盘点文档写明未复制进 public", "没有把任何下载件或旧目录件复制进" in local_doc)
-
 check_report = open(os.path.join(BASE, "reports", "校验报告.md"), encoding="utf-8").read()
-check("校验报告含 X-15/X-16", "X-15" in check_report and "X-16" in check_report)
 check("校验报告含 X-18 与 W-16", "X-18" in check_report and "W-16" in check_report)
 check("校验报告标注 W-15 已核", "已核（2026-12-31）" in check_report)
-check("校验报告待核清单含 W-10～W-13", all(f"W-{n}" in check_report for n in (10, 11, 12, 13)))
-check("校验报告记录 44 份/40 份无印", "44 份逐份判定，40 份无可见水印" in check_report)
+check("校验报告待核清单含 W-07/W-10/W-12", all(f"W-{n:02d}" in check_report for n in (7, 10, 12)))
+check("校验报告记录 20 份无印", "数学与英语 20 份逐份判定，全部无可见水印" in check_report)
+check("校验报告无语文台账口径", all(k not in check_report for k in ("语文题源", "CN-P", "chinese-papers-source")))
+readme = open(os.path.join(BASE, "README.md"), encoding="utf-8").read()
+check("README 无语文台账口径", "chinese-papers-source" not in readme and "本地无水印试卷盘点" not in readme)
 
 # 8. 现行规范里不应再出现旧口径（差异清单/变更日志允许引用历史写法，不参与扫描）
 stale = ["T1–T7", "T1-T7", "P01…P18", "手册模块名", "两个样例", "2 个知识点样例"]

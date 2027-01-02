@@ -6,9 +6,9 @@
   "required": ["stableId", "subject", "moduleCode", "courseCode", "knowledgeCode", "title", "prerequisites", "sort", "published", "version", "reviewStatus"],
   "properties": {
     "stableId": { "type": "string", "pattern": "^(MA|EN|CN)-[A-Z0-9]{2,3}-L[0-9]{2}-C[0-9]{2}$", "description": "稳定编号，一经发布不可修改、不可复用" },
-    "subject": { "enum": ["MA", "EN", "CN"], "description": "学科码：MA 高等数学 / EN 英语 / CN 大学语文" },
+    "subject": { "enum": ["MA", "EN"], "description": "学科码：MA 高等数学 / EN 英语" },
     "subjectLabel": { "type": "string" },
-    "moduleCode": { "type": "string", "description": "数学为 M0–M9；英语语法为 G1–G7、英语题型为 T1–T8；语文暂不下发模块号" },
+    "moduleCode": { "type": "string", "description": "数学为 M0–M9；英语语法为 G1–G7、英语题型为 T1–T8" },
     "moduleTitle": { "type": "string" },
     "moduleKind": { "enum": ["module", "grammar", "question-type"], "description": "单元性质：module 知识点模块 / grammar 语法单元 / question-type 题型单元" },
     "legacyRef": {
@@ -29,7 +29,7 @@
     "title": { "type": "string" },
     "objective": { "type": "string" },
     "prerequisites": { "type": "array", "items": { "type": "string" }, "description": "前置知识，用可判断的陈述句，不写“掌握基础”这类空话" },
-    "sort": { "type": "integer", "minimum": 0, "description": "学科基址 + 模块×1000 + 课程序号×100 + 知识点序号；数学基址 0、英语语法 20000、英语题型 30000、语文 40000" },
+    "sort": { "type": "integer", "minimum": 0, "description": "学科基址 + 模块×1000 + 课程序号×100 + 知识点序号；数学基址 0、英语语法 20000、英语题型 30000" },
     "published": { "type": "boolean", "description": "默认 false；未复核不允许置 true" },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
     "reviewStatus": { "enum": ["已核实", "部分覆盖", "待核", "缺项", "冲突"] },

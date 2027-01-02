@@ -27,7 +27,6 @@ PAPER_VERDICT = {
 NATURE = {
     ("english", "historical"): ("考试院真题题干转录", "版权在命题方；仅“无水印”不等于“已授权”"),
     ("math", "historical"): ("考试院真题题干转录", "同上；卷面件本身未标署机构"),
-    ("chinese", "simulation"): ("自编原创模拟", "题目自拟，无第三方作品；可公开发布"),
     ("english", "simulation"): ("自编原创模拟", "同上"),
     ("math", "simulation"): ("自编原创模拟", "同上"),
     ("math", "third-party"): ("外部公开练习重编", "来源未落到具体发布方，需追溯"),
